@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://fitness-buddy.timomoebes11.workers.dev/sitemap.xml

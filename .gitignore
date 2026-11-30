@@ -1,0 +1,59 @@
+# Dependencies and tool caches
+node_modules/
+.npm/
+.cache/
+.pnpm-store/
+
+# Wrangler / Cloudflare local state and secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+.mf/
+# Local deploy config with real D1 IDs — use wrangler.example.jsonc in git
+wrangler.jsonc
+wrangler.toml
+wrangler.local.jsonc
+wrangler.local.toml
+
+# Environment and credential files
+.env
+.env.*
+*.env
+!.env.example
+
+# Keys and secrets (never commit)
+*secret*
+*secrets*
+api-key.txt
+*.pem
+*.key
+*.p12
+*.pfx
+*.jwt
+auth.h
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+credentials
+credentials.json
+
+# Build / generated output
+dist/
+build/
+out/
+coverage/
+target/
+.tmp/
+tmp/
+.vercel/
+.output/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*~
+.idea/
+.vscode/
