@@ -12,6 +12,7 @@
     sessions: "fb.sessions",
     draft: "fb.draft",
     timer: "fb.timerSecs",
+    zone2Goal: "fb.zone2Goal",
   };
 
   const ICONS = {
@@ -250,13 +251,52 @@
         </div>
       </div>`).join("");
 
+    const V = window.FBV2;
+    const today = V ? V.civilDate(new Date()) : new Date().toISOString().slice(0, 10);
+    const last = V && V.lastStrength(state.sessions);
+    const hint = V && V.deloadHint(state.sessions, today);
+    const streak = V ? V.consistencyStreak(state.sessions, today, 2) : 0;
+    const week = V ? V.weekDays(state.sessions, today) : { count: 0 };
+    const z2 = V ? V.zone2MinutesInWeek(state.sessions, today) : { minutes: 0 };
+    const goal = zone2Goal();
+    const lastBtn = last
+      ? `<div class="panel">
+          <h2>Nochmal das letzte Training</h2>
+          <p>${esc(last.name || "Training")} · ${esc(formatWhen(last.finishedAt || last.startedAt))}</p>
+          <div class="row-end">
+            <button class="btn" id="repeat-last">1:1 wiederholen</button>
+            <button class="btn primary" id="repeat-last-plus">Mit Steigerung</button>
+          </div>
+        </div>`
+      : "";
+    const hintHtml = hint ? `<p class="hint ${esc(hint.level)}">${esc(hint.text)}</p>` : "";
+    const stats = `<div class="stat-row">
+        <div class="stat-card"><strong>${streak}</strong><span>Wochen-Serie (mind. 2 Einheiten)</span></div>
+        <div class="stat-card"><strong>${week.count}</strong><span>Einheiten diese Woche</span></div>
+      </div>
+      <div class="panel">
+        <h2>Zone 2 diese Woche</h2>
+        ${V ? V.ringSvg(z2.minutes / goal, z2.minutes + " min", "Ziel " + goal + " min") : ""}
+        <div class="row-end">
+          <span class="muted">${Math.max(0, goal - z2.minutes)} min offen</span>
+          <button class="btn" data-go="#/zone2">Zone 2 loggen</button>
+        </div>
+      </div>`;
+
     return `${topbar("Training", { sub: "Vorlagen und Protokoll" })}
       <div class="view" id="view">
         ${draftCard}
+        ${hintHtml}
+        ${stats}
+        ${lastBtn}
+        <div class="mini-actions">
+          <button class="btn primary full" data-go="#/generator">Training erzeugen</button>
+          <button class="btn full" data-go="#/fortschritt">Fortschritt &amp; Rekorde</button>
+        </div>
         <p class="count-line">3-Tage-Split</p>
         ${templates}
         <button class="btn full" id="open-timer">Pausen-Timer</button>
-        <p class="note">Sätze, Wiederholungen und Gewicht bleiben auf diesem Gerät gespeichert.</p>
+        <p class="note">Sätze, Wiederholungen und Gewicht bleiben auf diesem Gerät gespeichert. Der Pausen-Timer startet automatisch, sobald du einen Satz abhakst.</p>
       </div>
       ${nav("training")}`;
   }
@@ -267,8 +307,11 @@
       persistDraft();
     }
     const d = state.draft;
+    const V = window.FBV2;
     const blocks = d.items.map((item, idx) => {
       const ex = BY_N[item.n];
+      const prev = V && V.lastForExercise(state.sessions, item.n, d.id);
+      const sug = prev && V.suggestProgression(prev.item);
       const rows = (item.sets || []).map((s, si) => `
         <tr>
           <td>${si + 1}</td>
@@ -276,6 +319,8 @@
           <td><input type="text" inputmode="decimal" data-set="${idx}-${si}-weight" value="${esc(s.weight)}" placeholder="kg" aria-label="Gewicht"></td>
           <td><input class="set-check" type="checkbox" data-set="${idx}-${si}-done" ${s.done ? "checked" : ""} aria-label="Satz erledigt"></td>
         </tr>`).join("");
+      const sugHtml = sug ? `<div class="sug"><strong>Vorschlag:</strong> ${esc(sug.text)}
+        <div class="row-end" style="margin-top:8px"><button class="btn" data-apply-sug="${idx}">Übernehmen</button></div></div>` : "";
       return `<section class="wo-ex">
         <div class="head">
           <div>
@@ -284,6 +329,7 @@
           </div>
           <button class="icon-btn" data-remove-ex="${idx}" aria-label="Übung entfernen">×</button>
         </div>
+        ${sugHtml}
         <table class="set-table">
           <thead><tr><th>#</th><th>Wdh.</th><th>Gewicht</th><th>OK</th></tr></thead>
           <tbody>${rows}</tbody>
@@ -293,9 +339,16 @@
       </section>`;
     }).join("");
 
+    const speechOk = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    const voiceBar = `<div class="voice-bar" id="voice-bar">
+        <button class="btn" id="voice-log"${speechOk ? "" : " disabled"}>Satz sprechen</button>
+        <span class="status" id="voice-status">${speechOk ? "z. B. „12 Wiederholungen 15 Kilo“" : "Spracheingabe auf diesem Gerät nicht verfügbar"}</span>
+      </div>`;
+
     return `${topbar("Aktives Training", { back: true })}
       <div class="view" id="view">
         <input class="name-input" id="wo-name" value="${esc(d.name || "Freies Training")}" aria-label="Trainingsname">
+        ${voiceBar}
         ${d.items.length ? blocks : `<div class="empty"><h2>Noch keine Übungen</h2><p>Füge Übungen aus dem Katalog hinzu.</p></div>`}
         <button class="btn full" id="add-ex">+ Übung hinzufügen</button>
         <label class="field-label" for="wo-notes">Notiz (optional)</label>
@@ -321,13 +374,20 @@
       ? list.map((s) => {
           const when = formatWhen(s.finishedAt || s.startedAt);
           const n = s.items?.length || 0;
+          const z2 = s.kind === "zone2" || (window.FBV2 && window.FBV2.isZone2(s));
+          const extra = z2 ? ` · ${esc(String(s.durationMin || "?"))} min Zone 2` : ` · ${n} Übung${n === 1 ? "" : "en"}`;
+          const badge = z2 ? `<span class="kind-badge">Zone 2</span>` : "";
           return `<button type="button" class="hist-item" data-session="${esc(s.id)}">
-            <strong>${esc(s.name || "Training")}</strong>
-            <span>${esc(when)} · ${n} Übung${n === 1 ? "" : "en"}</span>
+            <strong>${esc(s.name || "Training")}${badge}</strong>
+            <span class="meta">${esc(when)}${extra}</span>
           </button>`;
         }).join("")
       : `<div class="empty"><h2>Noch kein Verlauf</h2><p>Wenn du ein Training speicherst, erscheint es hier.</p></div>`;
-    return `${topbar("Verlauf", { sub: syncSub() })}
+    const V = window.FBV2;
+    const today = V ? V.civilDate(new Date()) : "";
+    const streak = V ? V.consistencyStreak(state.sessions, today, 2) : 0;
+    const sub = (streak ? streak + " Wochen in Folge · " : "") + syncSub();
+    return `${topbar("Verlauf", { sub })}
       <div class="view" id="view">${items}</div>
       ${nav("verlauf")}`;
   }
@@ -349,13 +409,28 @@
       ? `<p class="note">Pulsbereich: ${esc(s.hrLow || "?")}–${esc(s.hrHigh || "?")} bpm</p>`
       : "";
     const notes = s.notes ? `<div class="panel"><h2>Notiz</h2><p>${esc(s.notes)}</p></div>` : "";
+    const z2 = (s.kind === "zone2" || (window.FBV2 && window.FBV2.isZone2(s)))
+      ? `<div class="panel"><h2>Zone 2</h2><p>${esc(String(s.durationMin || "?"))} Minuten</p></div>`
+      : "";
+    const previous = state.sessions.filter((x) => x.id !== s.id);
+    const prs = window.FBV2 ? window.FBV2.newRecordsIn(s, previous) : [];
+    const prHtml = prs.length
+      ? `<p class="hint">${prs.map((p) => {
+          const ex = BY_N[p.n];
+          return "Rekord: " + esc(ex ? ex.name.split(",")[0] : "Übung") + " " + esc(p.text);
+        }).join(" · ")}</p>`
+      : "";
+    const repeatBtn = (s.items || []).length
+      ? `<button class="btn primary" id="repeat-session" data-repeat="${esc(s.id)}">Wiederholen</button>`
+      : "";
     return `${topbar(s.name || "Training", { back: true, sub: formatWhen(s.finishedAt || s.startedAt) })}
       <div class="view" id="view">
-        ${hr}${notes}
+        ${z2}${hr}${notes}${prHtml}
         ${blocks}
         <div class="actions">
+          <button class="btn" id="share-session" data-share="${esc(s.id)}">Karte teilen</button>
           <button class="btn danger" id="del-session" data-del="${esc(s.id)}">Löschen</button>
-          <button class="btn primary" id="repeat-session" data-repeat="${esc(s.id)}">Wiederholen</button>
+          ${repeatBtn}
         </div>
       </div>
       ${nav("verlauf")}`;
@@ -378,6 +453,9 @@
     return `${topbar("Mehr", { sub: "Favoriten, Sync, Backup" })}
       <div class="view" id="view">
         <button class="list-link" data-go="#/ratgeber">Ratgeber <small>Zonen-Rechner &amp; Artikel</small> <span class="chev">${ICONS.chev}</span></button>
+        <button class="list-link" data-go="#/fortschritt">Fortschritt <small>Rekorde, Volumen, Serien</small> <span class="chev">${ICONS.chev}</span></button>
+        <button class="list-link" data-go="#/zone2">Zone 2 <small>Einheiten und Wochenziel</small> <span class="chev">${ICONS.chev}</span></button>
+        <button class="list-link" data-go="#/generator">Training erzeugen <small>Zeit, Gerät, Ziel</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/favoriten">Favoriten <small>${state.favs.size}</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/ueberraschung">Überraschung <small>4 Kurzfilme</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" id="open-timer">Pausen-Timer <span class="chev">${ICONS.chev}</span></button>
@@ -410,6 +488,13 @@
           <h2>Auf den Home-Bildschirm</h2>
           <p>Im Safari-Teilen-Menü „Zum Home-Bildschirm“ wählen. Danach öffnet sich FitnessBuddy wie eine App und funktioniert auch offline.</p>
         </div>
+        <div class="panel" style="margin-top:14px">
+          <h2>Kurzbefehle auf dem iPhone</h2>
+          <p>In der Kurzbefehle-App einen Befehl mit „URL öffnen“ anlegen, zum Beispiel:</p>
+          <p><code class="inline">https://fitness-buddy.timomoebes11.workers.dev/?start=tag1</code></p>
+          <p class="muted" style="margin-top:8px">Weitere Parameter: <code class="inline">tag2</code>, <code class="inline">tag3</code>, <code class="inline">last</code>, <code class="inline">zone2</code>, <code class="inline">generator</code>. Den Befehl kannst du auf den Action Button, den Sperrbildschirm oder den Home-Bildschirm legen. Nach dem Installieren der PWA erscheinen dieselben Schnellaktionen auch in den App-Shortcuts, soweit iOS sie anzeigt.</p>
+        </div>
+        <p class="note">Bei Sync-Konflikten gilt die neueste Änderung (<code class="inline">updatedAt</code>). Lokale Änderungen bleiben in der Warteschlange, bis sie geschrieben sind.</p>
         <p class="note">Erstellt von Grok Bot. Das ist ein Startplan, keine medizinische Beratung. Bei Schmerzen aufhören. Demovideos sind öffentliche YouTube-Clips Dritter.</p>
       </div>
       ${nav("mehr")}`;
@@ -500,23 +585,99 @@
     }
   }
 
-  function newDraft(name, items) {
+  function zone2Goal() {
+    const n = Number(load(KEYS.zone2Goal, 120));
+    return Number.isFinite(n) && n > 0 ? n : 120;
+  }
+
+  function setSetsFromHistory(n, count, fallbackReps, fallbackWeight) {
+    const V = window.FBV2;
+    const prev = V && V.lastForExercise(state.sessions, n);
+    if (V && prev) return V.prefillFromLast(count || 3, prev.item);
+    const c = count || 3;
+    return Array.from({ length: c }, () => ({
+      reps: fallbackReps || "",
+      weight: fallbackWeight || "",
+      done: false,
+    }));
+  }
+
+  function newDraft(name, items, extra) {
+    extra = extra || {};
     return {
       id: uid(),
       name,
       startedAt: new Date().toISOString(),
-      notes: "",
-      hrLow: "",
-      hrHigh: "",
-      items: items.map((it) => ({
-        n: it.n,
-        sets: Array.from({ length: it.sets || 3 }, () => ({
-          reps: it.reps || "",
-          weight: it.weight || "",
-          done: false,
-        })),
-      })),
+      notes: extra.notes || "",
+      hrLow: extra.hrLow ?? "",
+      hrHigh: extra.hrHigh ?? "",
+      kind: extra.kind || "strength",
+      durationMin: extra.durationMin || "",
+      items: (items || []).map((it) => {
+        if (Array.isArray(it.sets) && it.sets.length && typeof it.sets[0] === "object") {
+          return {
+            n: it.n,
+            sets: it.sets.map((s) => ({
+              reps: s.reps || "",
+              weight: s.weight || "",
+              done: false,
+            })),
+          };
+        }
+        return {
+          n: it.n,
+          sets: setSetsFromHistory(it.n, it.sets || 3, it.reps, it.weight),
+        };
+      }),
     };
+  }
+
+  function startLastWorkout(applySuggestions) {
+    const V = window.FBV2;
+    const last = V && V.lastStrength(state.sessions);
+    if (!last) { toast("Noch kein Training zum Wiederholen"); return; }
+    const built = V.draftFromSession(last, !!applySuggestions);
+    state.draft = newDraft(built.name, built.items, { notes: last.notes || "" });
+    persistDraft();
+    toast(applySuggestions ? "Letztes Training, mit Steigerungsvorschlag" : "Letztes Training übernommen");
+    go("#/training/aktiv");
+  }
+
+  function startGenerated(plan) {
+    state.draft = newDraft(plan.name, plan.items, { notes: plan.notes || "" });
+    persistDraft();
+    go("#/training/aktiv");
+  }
+
+  function saveZone2() {
+    const mins = (document.getElementById("z2-min") || {}).value;
+    const notes = (document.getElementById("z2-notes") || {}).value || "";
+    const lo = (document.getElementById("z2-hr-low") || {}).value || "122";
+    const hi = (document.getElementById("z2-hr-high") || {}).value || "140";
+    const n = Number(String(mins).replace(",", "."));
+    if (!n || n < 1) { toast("Bitte die Minuten eintragen"); return; }
+    const now = new Date().toISOString();
+    const date = (window.FBV2 && window.FBV2.civilDate(now)) || now.slice(0, 10);
+    const session = {
+      id: uid(),
+      name: "Zone 2",
+      kind: "zone2",
+      durationMin: n,
+      notes,
+      hrLow: lo.trim(),
+      hrHigh: hi.trim(),
+      items: [],
+      startedAt: now,
+      finishedAt: now,
+      updatedAt: now,
+      date,
+    };
+    state.sessions.push(session);
+    persistSessions();
+    if (window.FBSync) window.FBSync.queueUpsert(session);
+    toast("Zone-2-Einheit gespeichert");
+    go("#/verlauf/" + session.id);
+    syncSoon();
   }
 
   function startTemplate(id) {
@@ -535,11 +696,7 @@
     if (!existing) {
       state.draft.items.push({
         n,
-        sets: [
-          { reps: "", weight: "", done: false },
-          { reps: "", weight: "", done: false },
-          { reps: "", weight: "", done: false },
-        ],
+        sets: setSetsFromHistory(n, 3, "", ""),
       });
     }
     persistDraft();
@@ -569,6 +726,7 @@
     state.rest.open = true;
     state.rest.remaining = state.rest.total;
     if (state.rest.handle) clearInterval(state.rest.handle);
+    if (window.FBV2) window.FBV2.requestWake();
     render();
     state.rest.handle = setInterval(() => {
       state.rest.remaining -= 1;
@@ -577,6 +735,7 @@
         clearInterval(state.rest.handle);
         state.rest.handle = null;
         try { navigator.vibrate && navigator.vibrate([200, 80, 200]); } catch {}
+        if (window.FBV2) window.FBV2.beep();
       }
       const num = document.querySelector(".timer-num");
       if (num) {
@@ -590,6 +749,7 @@
     if (state.rest.handle) clearInterval(state.rest.handle);
     state.rest.handle = null;
     state.rest.open = false;
+    if (window.FBV2) window.FBV2.releaseWake();
     render();
   }
 
@@ -607,19 +767,31 @@
     if (!d || !d.items.length) return;
     readDraftMeta(d);
     const now = new Date().toISOString();
+    const date = (window.FBV2 && window.FBV2.civilDate(now)) || now.slice(0, 10);
     const session = {
       ...d,
       name: d.name || "Training",
+      kind: d.kind || "strength",
       finishedAt: now,
       updatedAt: now,
-      date: now.slice(0, 10),
+      date,
     };
+    const previous = state.sessions.filter((s) => s.id !== session.id);
+    const prs = window.FBV2 ? window.FBV2.newRecordsIn(session, previous) : [];
     state.sessions.push(session);
     persistSessions();
     if (window.FBSync) window.FBSync.queueUpsert(session);
     state.draft = null;
     persistDraft();
-    toast("Training gespeichert");
+    if (prs.length) {
+      const names = prs.map((p) => {
+        const ex = BY_N[p.n];
+        return (ex ? ex.name.split(",")[0] : "Übung") + " " + p.text;
+      }).slice(0, 3);
+      toast("Neuer Rekord: " + names.join(" · "));
+    } else {
+      toast("Training gespeichert");
+    }
     go("#/verlauf/" + session.id);
     syncSoon();
   }
@@ -736,12 +908,10 @@
       const id = root.querySelector("#repeat-session").dataset.repeat;
       const s = state.sessions.find((x) => x.id === id);
       if (!s) return;
-      state.draft = newDraft(s.name, (s.items || []).map((it) => ({
-        n: it.n,
-        sets: (it.sets || []).length,
-        reps: it.sets?.[0]?.reps || "",
-        weight: it.sets?.[0]?.weight || "",
-      })));
+      const built = window.FBV2 ? window.FBV2.draftFromSession(s, false) : null;
+      state.draft = built
+        ? newDraft(built.name, built.items)
+        : newDraft(s.name, s.items || []);
       persistDraft();
       go("#/training/aktiv");
     });
@@ -831,6 +1001,49 @@
     notesEl?.addEventListener("change", persistMeta);
     lo?.addEventListener("change", persistMeta);
     hi?.addEventListener("change", persistMeta);
+
+    root.querySelector("#repeat-last")?.addEventListener("click", () => startLastWorkout(false));
+    root.querySelector("#repeat-last-plus")?.addEventListener("click", () => startLastWorkout(true));
+    root.querySelector("#voice-log")?.addEventListener("click", startVoiceLog);
+    root.querySelectorAll("[data-apply-sug]").forEach((b) => b.addEventListener("click", () => applySuggestion(Number(b.dataset.applySug))));
+    root.querySelector("#share-session")?.addEventListener("click", () => shareSession(root.querySelector("#share-session").dataset.share));
+    root.querySelector("#save-zone2")?.addEventListener("click", saveZone2);
+    root.querySelector("#save-z2-goal")?.addEventListener("click", () => {
+      const n = Number((root.querySelector("#z2-goal") || {}).value);
+      if (!n || n < 10) { toast("Bitte ein realistisches Wochenziel in Minuten"); return; }
+      save(KEYS.zone2Goal, n);
+      toast("Wochenziel gespeichert");
+      render();
+    });
+    root.querySelectorAll("[data-gen]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const [group, id] = b.dataset.gen.split(":");
+        if (group === "min") state.genMinutes = Number(id);
+        else if (group === "goal") state.genGoal = id;
+        else if (group === "equip") {
+          state.genEquip = state.genEquip || ["kurzhantel", "kettlebell", "eigengewicht"];
+          const i = state.genEquip.indexOf(id);
+          if (i >= 0) state.genEquip.splice(i, 1);
+          else state.genEquip.push(id);
+        }
+        render();
+      });
+    });
+    root.querySelector("#run-generator")?.addEventListener("click", () => {
+      if (!window.FBV2) return;
+      state.genPlan = window.FBV2.generateWorkout({
+        minutes: state.genMinutes || 30,
+        goal: state.genGoal || "ganzkoerper",
+        equip: state.genEquip || ["kurzhantel", "kettlebell", "eigengewicht"],
+        sessions: state.sessions,
+        exercises: EX,
+        templates: DATA.templates,
+      });
+      render();
+    });
+    root.querySelector("#start-generated")?.addEventListener("click", () => {
+      if (state.genPlan) startGenerated(state.genPlan);
+    });
   }
 
   function clearFilters() {
@@ -843,6 +1056,254 @@
     render();
   }
 
+
+
+  function generatorView() {
+    const minutes = state.genMinutes || 30;
+    const goal = state.genGoal || "ganzkoerper";
+    const equip = state.genEquip || ["kurzhantel", "kettlebell", "eigengewicht"];
+    const chip = (group, id, label, on) =>
+      `<button type="button" class="chip ${on ? "on" : ""}" data-gen="${group}:${id}">${esc(label)}</button>`;
+    const preview = state.genPlan
+      ? `<div class="panel"><h2>${esc(state.genPlan.name)}</h2>
+          <ol style="margin:8px 0 0; padding-left:18px; color:var(--text-dim)">${
+            state.genPlan.items.map((it) => {
+              const ex = BY_N[it.n];
+              const s0 = it.sets && it.sets[0];
+              const pre = s0 && (s0.reps || s0.weight) ? ` · zuletzt ${esc(s0.reps || "–")} × ${esc(s0.weight || "–")} kg` : "";
+              return `<li>${esc(ex ? ex.name : "Übung " + it.n)}${pre}</li>`;
+            }).join("")
+          }</ol>
+          <div class="row-end" style="margin-top:12px"><button class="btn primary" id="start-generated">Training starten</button></div>
+        </div>`
+      : "";
+    return `${topbar("Training erzeugen", { back: true, sub: "Aus Zeit, Gerät und Ziel" })}
+      <div class="view" id="view">
+        <p class="note" style="margin-top:0">Ein regelbasierter Vorschlag aus deinem 100er-Katalog. Kein KI-Coach — du siehst die Liste vorher und kannst sie im Protokoll noch ändern.</p>
+        <p class="field-label">Verfügbare Zeit</p>
+        <div class="choice">
+          ${[20, 30, 45, 60].map((m) => chip("min", String(m), m + " min", minutes === m)).join("")}
+        </div>
+        <p class="field-label">Ziel</p>
+        <div class="choice">
+          ${chip("goal", "ganzkoerper", "Ganzkörper", goal === "ganzkoerper")}
+          ${chip("goal", "kraft", "Kraft", goal === "kraft")}
+          ${chip("goal", "ausdauer", "Ausdauer", goal === "ausdauer")}
+          ${chip("goal", "core", "Core", goal === "core")}
+        </div>
+        <p class="field-label">Geräte</p>
+        <div class="choice">
+          ${chip("equip", "kurzhantel", "Kurzhantel", equip.includes("kurzhantel"))}
+          ${chip("equip", "kettlebell", "Kettlebell", equip.includes("kettlebell"))}
+          ${chip("equip", "eigengewicht", "Eigengewicht", equip.includes("eigengewicht"))}
+        </div>
+        <button class="btn primary full" id="run-generator" style="margin-top:16px">Vorschlag erzeugen</button>
+        ${preview}
+      </div>
+      ${nav("training")}`;
+  }
+
+  function fortschrittView() {
+    const V = window.FBV2;
+    const today = V ? V.civilDate(new Date()) : new Date().toISOString().slice(0, 10);
+    const series = V ? V.weeklySeries(state.sessions, 8, today) : [];
+    const week = V ? V.weekDays(state.sessions, today) : { count: 0 };
+    const streak = V ? V.consistencyStreak(state.sessions, today, 2) : 0;
+    const vol = V ? V.volumeByGroup(state.sessions.filter((s) => {
+      const mon = V.mondayOf(today);
+      const d = V.sessionDate(s);
+      return d >= mon && d <= V.addDays(mon, 6);
+    }), EX) : {};
+    const groupItems = Object.entries(vol)
+      .map(([id, value]) => ({ label: GROUP_LABEL[id] || id, value }))
+      .sort((a, b) => b.value - a.value);
+    const prs = V ? V.computePRs(state.sessions) : new Map();
+    const prRows = [...prs.values()]
+      .filter((r) => r.maxWeight || r.maxReps)
+      .sort((a, b) => b.maxSetVol - a.maxSetVol)
+      .slice(0, 12)
+      .map((r) => {
+        const ex = BY_N[r.n];
+        return `<li><strong>${esc(ex ? ex.name : "Übung " + r.n)}</strong><br><span class="muted">${r.maxWeight ? r.maxWeight + " kg" : "–"} · ${r.maxReps || "–"} Wdh. · Satzvolumen ${Math.round(r.maxSetVol)}</span></li>`;
+      }).join("");
+    const chart = V && series.length
+      ? V.barChart(series.map((r) => r.sets), series.map((r) => r.label), { label: "Sätze pro Woche" })
+      : "<p class='muted'>Noch zu wenig Daten für ein Diagramm.</p>";
+    const gchart = V && groupItems.length
+      ? V.hBarChart(groupItems, { color: "#5ee0a0" })
+      : "";
+    return `${topbar("Fortschritt", { back: true, sub: "Volumen, Rekorde, Serie" })}
+      <div class="view" id="view">
+        <div class="stat-row">
+          <div class="stat-card"><strong>${streak}</strong><span>Wochen-Serie</span></div>
+          <div class="stat-card"><strong>${week.count}</strong><span>Einheiten diese Woche</span></div>
+        </div>
+        <div class="panel">
+          <h2>Sätze je Woche</h2>
+          ${chart}
+        </div>
+        <div class="panel">
+          <h2>Volumen diese Woche nach Muskelgruppe</h2>
+          <p class="muted">Gezählte Sätze, nicht Tonnen — das passt besser zu leichten Hanteln.</p>
+          ${gchart || "<p class='muted'>Diese Woche noch keine Kraft-Sätze.</p>"}
+        </div>
+        <div class="panel">
+          <h2>Persönliche Rekorde</h2>
+          <ul style="margin:8px 0 0; padding-left:18px">${prRows || "<li class='muted'>Noch keine Rekorde — nach der ersten gespeicherten Einheit erscheinen sie hier.</li>"}</ul>
+        </div>
+      </div>
+      ${nav("verlauf")}`;
+  }
+
+  function zone2View() {
+    const V = window.FBV2;
+    const today = V ? V.civilDate(new Date()) : new Date().toISOString().slice(0, 10);
+    const goal = zone2Goal();
+    const week = V ? V.zone2MinutesInWeek(state.sessions, today) : { minutes: 0, logs: [] };
+    const series = V ? V.weeklySeries(state.sessions, 8, today) : [];
+    const logs = (week.logs || []).map((s) =>
+      `<button type="button" class="hist-item" data-session="${esc(s.id)}">
+        <strong>${esc(s.name || "Zone 2")}</strong>
+        <span class="meta">${esc(formatWhen(s.finishedAt || s.startedAt))} · ${esc(String(s.durationMin || "?"))} min</span>
+      </button>`
+    ).join("");
+    return `${topbar("Zone 2", { back: true, sub: "Minuten, Pulsbereich, Wochenziel" })}
+      <div class="view" id="view">
+        ${V ? V.ringSvg(week.minutes / goal, week.minutes + " min", "von " + goal + " min") : ""}
+        <p class="note">Live-Puls vom Armband kann eine PWA auf dem iPhone nicht lesen. Trag die Minuten ein und nutze den Bereich, in dem du typischerweise bleibst — oft 122–140 bpm. Das ist keine medizinische Vorgabe.</p>
+        <label class="field-label" for="z2-min">Dauer in Minuten</label>
+        <input class="name-input" id="z2-min" type="text" inputmode="numeric" placeholder="30" aria-label="Minuten">
+        <p class="field-label">Pulsbereich (optional)</p>
+        <div class="hr-row">
+          <input id="z2-hr-low" type="text" inputmode="numeric" value="122" aria-label="Puls von">
+          <span class="muted">–</span>
+          <input id="z2-hr-high" type="text" inputmode="numeric" value="140" aria-label="Puls bis">
+          <span class="muted">bpm</span>
+        </div>
+        <label class="field-label" for="z2-notes">Notiz</label>
+        <textarea class="name-input note-input" id="z2-notes" rows="2" placeholder="z. B. draußen gegangen, Atmung ruhig"></textarea>
+        <button class="btn primary full" id="save-zone2" style="margin-top:16px">Einheit speichern</button>
+        <label class="field-label" for="z2-goal">Wochenziel (Minuten)</label>
+        <div class="hr-row">
+          <input id="z2-goal" type="text" inputmode="numeric" value="${goal}" aria-label="Wochenziel">
+          <button class="btn" id="save-z2-goal">Ziel speichern</button>
+        </div>
+        <p class="field-label">Diese Woche</p>
+        ${logs || "<p class='muted'>Noch keine Zone-2-Einheit in dieser Woche.</p>"}
+        <div class="panel" style="margin-top:14px">
+          <h2>Minuten in den letzten Wochen</h2>
+          ${V ? V.barChart(series.map((r) => r.zone2), series.map((r) => r.label), { color: "#5ee0a0", label: "Zone-2-Minuten" }) : ""}
+        </div>
+        <p class="note"><a href="/ratgeber/zone-2-training-fuer-anfaenger.html">Ratgeber: Zone-2-Training</a> · <a href="/ratgeber/herzfrequenz-zonen-wearables.html">Zonen-Rechner</a></p>
+      </div>
+      ${nav("training")}`;
+  }
+
+  function applySuggestion(idx) {
+    const V = window.FBV2;
+    if (!V || !state.draft) return;
+    const item = state.draft.items[idx];
+    if (!item) return;
+    const prev = V.lastForExercise(state.sessions, item.n, state.draft.id);
+    const sug = prev && V.suggestProgression(prev.item);
+    if (!sug) return;
+    item.sets.forEach((s) => {
+      if (sug.reps && /^\d+$/.test(sug.reps)) s.reps = sug.reps;
+      else if (sug.reps && sug.kind === "weight") s.reps = String(sug.reps).split("–")[0];
+      if (sug.weight) s.weight = sug.weight;
+      s.done = false;
+    });
+    persistDraft();
+    toast("Vorschlag übernommen");
+    render();
+  }
+
+  function applyVoiceResult(parsed) {
+    if (!state.draft) return;
+    const items = state.draft.items || [];
+    for (const item of items) {
+      for (let i = 0; i < (item.sets || []).length; i++) {
+        const s = item.sets[i];
+        if (s.done) continue;
+        if (parsed.same) {
+          const prev = i > 0 ? item.sets[i - 1] : null;
+          if (prev) { s.reps = prev.reps; s.weight = prev.weight; }
+        } else {
+          if (parsed.reps != null) s.reps = String(parsed.reps);
+          if (parsed.weight != null) s.weight = String(parsed.weight).replace(".", ",");
+        }
+        persistDraft();
+        render();
+        const ex = BY_N[item.n];
+        toast((ex ? ex.name.split(",")[0] : "Satz") + ": " + (s.reps || "–") + " × " + (s.weight || "–") + " kg");
+        return;
+      }
+    }
+    toast("Alle Sätze sind schon abgehakt");
+  }
+
+  function startVoiceLog() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const status = document.getElementById("voice-status");
+    const bar = document.getElementById("voice-bar");
+    if (!SR) { toast("Spracheingabe wird hier nicht unterstützt"); return; }
+    const rec = new SR();
+    rec.lang = "de-DE";
+    rec.interimResults = false;
+    rec.maxAlternatives = 3;
+    rec.onstart = () => {
+      if (bar) bar.classList.add("listening");
+      if (status) status.textContent = "Ich höre zu …";
+    };
+    rec.onerror = () => {
+      if (bar) bar.classList.remove("listening");
+      if (status) status.textContent = "Nicht erkannt. Nochmal versuchen oder tippen.";
+    };
+    rec.onend = () => { if (bar) bar.classList.remove("listening"); };
+    rec.onresult = (ev) => {
+      const text = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : "";
+      const parsed = window.FBV2 && window.FBV2.parseVoice(text);
+      if (status) status.textContent = "„" + text + "“";
+      if (!parsed) { toast("Konnte den Satz nicht lesen"); return; }
+      applyVoiceResult(parsed);
+    };
+    try { rec.start(); }
+    catch { toast("Spracheingabe konnte nicht starten. In Safari nach einem Tippen erneut versuchen."); }
+  }
+
+  function shareSession(id) {
+    const s = state.sessions.find((x) => x.id === id);
+    if (!s || !window.FBV2) return;
+    const names = Object.fromEntries(EX.map((e) => [e.n, e.name]));
+    const previous = state.sessions.filter((x) => x.id !== s.id);
+    const prs = window.FBV2.newRecordsIn(s, previous);
+    toast("Karte wird erzeugt …");
+    window.FBV2.renderShareCard(s, names, prs).then((canvas) =>
+      window.FBV2.shareCanvas(canvas, "fitnessbuddy-training.png")
+    ).then((mode) => {
+      if (mode === "download") toast("Bild gespeichert");
+      else if (mode === "shared") toast("Geteilt");
+    }).catch((err) => {
+      if (err && err.name === "AbortError") return;
+      toast("Teilen nicht möglich");
+    });
+  }
+
+  function consumeStartParam() {
+    const params = new URLSearchParams(location.search);
+    const start = params.get("start");
+    if (!start) return;
+    const url = new URL(location.href);
+    url.searchParams.delete("start");
+    history.replaceState({}, "", url.pathname + url.search + (url.hash || ""));
+    const key = start.toLowerCase();
+    if (key === "tag1" || key === "day1") startTemplate("tag1");
+    else if (key === "tag2" || key === "day2") startTemplate("tag2");
+    else if (key === "tag3" || key === "day3") startTemplate("tag3");
+    else if (key === "last") startLastWorkout(true);
+    else if (key === "zone2") go("#/zone2");
+    else if (key === "generator") go("#/generator");
+  }
 
   function ratgeberView() {
     const guides = window.GUIDES_INDEX || [];
@@ -873,6 +1334,9 @@
     else if (page === "ueberraschung") html = surpriseView();
     else if (page === "ratgeber") html = ratgeberView();
     else if (page === "mehr") html = moreView();
+    else if (page === "generator") html = generatorView();
+    else if (page === "fortschritt") html = fortschrittView();
+    else if (page === "zone2") html = zone2View();
     else html = catalogView();
 
     if (state.sheet === "filters") html += filterSheet();
@@ -917,6 +1381,8 @@
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
+  consumeStartParam();
   render();
   runSync();
 })();
+/* fb-v2-mime */

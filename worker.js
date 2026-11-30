@@ -101,6 +101,8 @@ function normalizeWorkout(raw, { existingCreatedAt } = {}) {
     notes: cleanText(raw.notes, MAX_NOTE),
     hrLow: clampInt(raw.hrLow ?? raw.hr_low, 30, 250),
     hrHigh: clampInt(raw.hrHigh ?? raw.hr_high, 30, 250),
+    durationMin: clampInt(raw.durationMin ?? raw.duration_min, 1, 600),
+    kind: cleanText(raw.kind, 20) || "",
     updatedAt: cleanText(raw.updatedAt || now, 40) || now,
     createdAt: existingCreatedAt || cleanText(raw.createdAt, 40) || now,
     items,
@@ -132,6 +134,8 @@ function rowToWorkout(w, setRows) {
     notes: w.notes || "",
     hrLow: w.hr_low,
     hrHigh: w.hr_high,
+    durationMin: w.duration_min,
+    kind: w.kind || "",
     updatedAt: w.updated_at,
     createdAt: w.created_at,
     items,
@@ -170,15 +174,16 @@ async function upsertWorkout(db, workout, { replace }) {
   const stmts = [];
   stmts.push(
     db.prepare(
-      `INSERT INTO workouts (id, name, date, started_at, finished_at, notes, hr_low, hr_high, updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO workouts (id, name, date, started_at, finished_at, notes, hr_low, hr_high, duration_min, kind, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name=excluded.name, date=excluded.date, started_at=excluded.started_at,
          finished_at=excluded.finished_at, notes=excluded.notes, hr_low=excluded.hr_low,
-         hr_high=excluded.hr_high, updated_at=excluded.updated_at`
+         hr_high=excluded.hr_high, duration_min=excluded.duration_min, kind=excluded.kind,
+         updated_at=excluded.updated_at`
     ).bind(
       w.id, w.name, w.date, w.startedAt || null, w.finishedAt || null,
-      w.notes || null, w.hrLow, w.hrHigh, w.updatedAt, createdAt
+      w.notes || null, w.hrLow, w.hrHigh, w.durationMin, w.kind || null, w.updatedAt, createdAt
     )
   );
   stmts.push(db.prepare("DELETE FROM sets WHERE workout_id = ?").bind(w.id));
@@ -211,7 +216,7 @@ function toCsv(workouts) {
   const header = [
     "date", "workout_id", "workout_name", "started_at", "finished_at",
     "exercise_id", "set_index", "reps", "weight", "set_notes",
-    "workout_notes", "hr_low", "hr_high",
+    "workout_notes", "hr_low", "hr_high", "kind", "duration_min",
   ];
   const esc = (v) => {
     const s = v === null || v === undefined ? "" : String(v);
@@ -224,7 +229,7 @@ function toCsv(workouts) {
     if (!items.length) {
       rows.push([
         w.date, w.id, w.name, w.startedAt, w.finishedAt,
-        "", "", "", "", "", w.notes, w.hrLow, w.hrHigh,
+        "", "", "", "", "", w.notes, w.hrLow, w.hrHigh, w.kind, w.durationMin,
       ].map(esc).join(","));
       continue;
     }
@@ -233,7 +238,7 @@ function toCsv(workouts) {
         rows.push([
           w.date, w.id, w.name, w.startedAt, w.finishedAt,
           item.n, si + 1, st.reps, st.weight, st.notes,
-          w.notes, w.hrLow, w.hrHigh,
+          w.notes, w.hrLow, w.hrHigh, w.kind, w.durationMin,
         ].map(esc).join(","));
       });
     }
@@ -343,6 +348,37 @@ function assetPath(pathname) {
   return pathname;
 }
 
+function assetMime(pathname) {
+  const ext = pathname.split(".").pop().toLowerCase();
+  return ({
+    html: "text/html; charset=utf-8",
+    js: "application/javascript; charset=utf-8",
+    css: "text/css; charset=utf-8",
+    json: "application/json",
+    webmanifest: "application/manifest+json",
+    xml: "application/xml",
+    txt: "text/plain; charset=utf-8",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    svg: "image/svg+xml",
+    mp4: "video/mp4",
+  })[ext] || null;
+}
+
+async function serveAsset(env, url, request) {
+  const mapped = assetPath(url.pathname);
+  const target = mapped !== url.pathname ? new URL(mapped, url.origin) : request;
+  const res = await env.ASSETS.fetch(target);
+  const mime = assetMime(typeof target === "string" ? target : (target.pathname || mapped));
+  if (mime && res.ok) {
+    const headers = new Headers(res.headers);
+    headers.set("Content-Type", mime);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+  return res;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -356,11 +392,7 @@ export default {
       }
     }
     if (env.ASSETS) {
-      const mapped = assetPath(url.pathname);
-      if (mapped !== url.pathname) {
-        return env.ASSETS.fetch(new URL(mapped, url.origin));
-      }
-      return env.ASSETS.fetch(request);
+      return serveAsset(env, url, request);
     }
     return new Response("Not found", { status: 404 });
   },

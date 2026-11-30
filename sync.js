@@ -152,7 +152,7 @@
     const header = [
       "date", "workout_id", "workout_name", "started_at", "finished_at",
       "exercise_id", "exercise_name", "set_index", "reps", "weight", "set_notes",
-      "workout_notes", "hr_low", "hr_high",
+      "workout_notes", "hr_low", "hr_high", "kind", "duration_min",
     ];
     const esc = (v) => {
       const s = v === null || v === undefined ? "" : String(v);
@@ -164,7 +164,7 @@
       const date = (w.date || (w.finishedAt || w.startedAt || "").slice(0, 10));
       const items = w.items || [];
       if (!items.length) {
-        rows.push([date, w.id, w.name, w.startedAt, w.finishedAt, "", "", "", "", "", "", w.notes, w.hrLow, w.hrHigh].map(esc).join(","));
+        rows.push([date, w.id, w.name, w.startedAt, w.finishedAt, "", "", "", "", "", "", w.notes, w.hrLow, w.hrHigh, w.kind, w.durationMin].map(esc).join(","));
         continue;
       }
       for (const item of items) {
@@ -173,7 +173,7 @@
           rows.push([
             date, w.id, w.name, w.startedAt, w.finishedAt,
             item.n, exName, si + 1, st.reps, st.weight, st.notes,
-            w.notes, w.hrLow, w.hrHigh,
+            w.notes, w.hrLow, w.hrHigh, w.kind, w.durationMin,
           ].map(esc).join(","));
         });
       }
@@ -219,6 +219,7 @@
     const iEx = idx("exercise_id"), iSet = idx("set_index");
     const iReps = idx("reps"), iW = idx("weight"), iSN = idx("set_notes");
     const iWN = idx("workout_notes"), iLo = idx("hr_low"), iHi = idx("hr_high");
+    const iKind = idx("kind"), iDur = idx("duration_min");
     if (iId < 0) throw new Error("CSV ohne workout_id");
     const byId = new Map();
     for (const line of lines.slice(1)) {
@@ -236,6 +237,8 @@
           notes: iWN >= 0 ? cols[iWN] : "",
           hrLow: iLo >= 0 && cols[iLo] ? Number(cols[iLo]) : null,
           hrHigh: iHi >= 0 && cols[iHi] ? Number(cols[iHi]) : null,
+          kind: iKind >= 0 ? cols[iKind] : "",
+          durationMin: iDur >= 0 && cols[iDur] ? Number(cols[iDur]) : null,
           items: [],
         });
       }
@@ -284,3 +287,4 @@
     deletedIds,
   };
 })(window);
+/* fb-v2-mime */

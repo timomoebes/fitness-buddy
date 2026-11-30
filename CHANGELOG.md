@@ -1,0 +1,21 @@
+# Changelog
+
+## v2 — 1. Dezember 2026
+
+Elf Features, die das Logging verkürzen oder die App im Home-Gym sinnvoller machen. Bestehende Trainings bleiben erhalten; die D1-Migration fügt nur Spalten hinzu.
+
+1. **Letztes Training und kluges Vorausfüllen.** Ein Tap übernimmt die letzte Kraft-Einheit; jeder Satz bekommt die Zahlen von zuletzt, nicht nur den ersten Satz.
+2. **Doppelprogression.** Nach einer sauberen Einheit schlägt die App mehr Wiederholungen oder — wenn 15 Wdh. bei unter 15 kg stehen — das nächste Gewicht vor. Bei 15 kg und oben in der Spanne: Tempo, Pausen, einseitige Varianten.
+3. **Automatischer Pausen-Timer.** Startet weiter nach dem Abhaken eines Satzes, jetzt mit Vibration, kurzem Ton und Screen Wake Lock (soweit Safari/iOS das zulässt).
+4. **Sprach-Logging auf Deutsch.** „12 Wiederholungen 15 Kilo“, „nochmal dasselbe“. Braucht eine Nutzeraktion. Auf älteren iPhones oder in manchen Home-Screen-PWAs kann die Web Speech API aussetzen — Tippen bleibt der Hauptweg.
+5. **Training erzeugen.** Zeit (20–60 min), Geräte und Ziel ergeben einen Vorschlag aus dem 100er-Katalog, vorausgefüllt aus der Historie.
+6. **Serien und Rekorde.** Wochen-Serie (mindestens zwei Einheiten) und automatisch erkannte Bestleistungen (Gewicht, Wiederholungen, Satzvolumen), Toast nach dem Speichern.
+7. **Fortschritt.** Balkendiagramm der Sätze je Woche und Volumen (Sätze) pro Muskelgruppe in der laufenden Woche.
+8. **Zone-2-Logger.** Minuten plus Pulsbereich (Standard 122–140 bpm) und ein anpassbares Wochenziel. Kein Live-Puls aus HealthKit — das kann eine PWA auf dem iPhone nicht.
+9. **Kurzbefehle.** `?start=tag1|tag2|tag3|last|zone2|generator` und entsprechende Einträge in `manifest.webmanifest`. Anleitung unter Mehr.
+10. **Deload- und Erholungshinweise.** Zum Beispiel nach sehr vielen Krafttagen, einem Volumensprung oder einer längeren Pause. Hinweise, keine Diagnose.
+11. **Trainingskarte teilen.** PNG über die Web Share API, sonst Download.
+
+Service-Worker-Cache: `fitnessbuddy-v5`. Schema: additive Spalten `duration_min` und `kind`.
+
+Bewusst nicht gebaut: HealthKit/Apple Watch, Live Activities, Web-Push als Pausen-Alarm, Cloud-KI-Coach. Begründung: HealthKit und Live Activities sind in einer iPhone-PWA nicht verfügbar; Web-Push als Pausen-Alarm ist auf iOS unzuverlässig; ein Cloud-KI-Coach wäre teurer und weniger nachvollziehbar als die lokalen Regeln.

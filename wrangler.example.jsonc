@@ -12,7 +12,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/", "/ratgeber", "/ratgeber/"],
+    "run_worker_first": ["/api/*", "/", "/index.html", "/manifest.webmanifest", "/ratgeber", "/ratgeber/"],
     "html_handling": "none"
   },
   "d1_databases": [

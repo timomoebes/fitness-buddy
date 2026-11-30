@@ -13,7 +13,16 @@ Das ist ein Startplan fürs Training zu Hause, keine medizinische Beratung. Bei 
 - Detailansicht mit Technik-Tipp, Muskelangabe und geprüftem YouTube-Link
 - Favoriten
 - Trainingsprotokoll (Sätze, Wiederholungen, Gewicht, optionale Notiz und Pulsbereich) plus Verlauf
-- 3-Tage-Split als Vorlagen, optionaler Pausen-Timer
+- 3-Tage-Split als Vorlagen; letztes Training mit einem Tippen wiederholen, Sätze aus der Historie vorausfüllen
+- Automatische Steigerungsvorschläge (Doppelprogression, passend zu 10–15 kg)
+- Pausen-Timer startet nach einem abgehakten Satz, mit Vibration, Ton und Screen Wake Lock
+- Optionales Sprach-Logging auf Deutsch („12 Wiederholungen 15 Kilo“)
+- Training erzeugen nach Zeit, Gerät und Ziel
+- Rekorde, Wochen-Serie, Diagramme und Sätze pro Muskelgruppe
+- Zone-2-Logger mit Pulsbereich (Standard 122–140 bpm) und Wochenziel
+- iOS-Kurzbefehle und PWA-Shortcuts über URL-Parameter (`?start=tag1`, `last`, `zone2`, `generator`)
+- Hinweise zu Deload und Erholung
+- Trainingskarte als Bild teilen
 - Sektion „Überraschung“ mit vier kurzen Clips zum Setup
 - Ratgeber mit Herzfrequenz-Artikel, interaktivem Zonen-Rechner und weiteren Kurzguides
 - Offline-PWA (`localStorage` als Cache); Cloud-Sync mit Offline-Warteschlange, wenn ein API-Schlüssel hinterlegt ist
@@ -38,6 +47,8 @@ Dann [http://127.0.0.1:4173](http://127.0.0.1:4173) im Browser öffnen. `index.h
 | `index.html`, `app.js`, `styles.css`, `sw.js` | PWA-Oberfläche |
 | `data.js` | Die 100 Übungen |
 | `sync.js` | Offline-Warteschlange, Sync, Export/Import |
+| `v2-lib.js` | Steigerung, Generator, Rekorde, Sprache, Teile-Karte |
+| `migrate-v2.sql` | Additive D1-Migration (`duration_min`, `kind`) |
 | `ratgeber/` | Statische, suchmaschinenfreundliche Artikel plus Zonen-Rechner |
 | `worker.js`, `schema.sql` | API und D1-Schema |
 | `wrangler.example.jsonc` | Vorlage für die Cloudflare-Config |
@@ -60,6 +71,8 @@ Voraussetzungen: ein Cloudflare-Konto, [Wrangler](https://developers.cloudflare.
    ```bash
    npx wrangler d1 create fitness-buddy-db
    npx wrangler d1 execute fitness-buddy-db --remote --file=schema.sql
+   # Bestehende Datenbank (nichts löschen): zuerst sichern, dann
+   npx wrangler d1 execute fitness-buddy-db --remote --file=migrate-v2.sql
    ```
 
 2. Einen langen zufälligen API-Schlüssel erzeugen und als Worker-Secret setzen (Wert nicht in die Config oder ins Git schreiben):
@@ -94,7 +107,7 @@ Alle Routen unter `/api/*` verlangen den Header `Authorization: Bearer <API_KEY>
 | `GET` | `/api/export?format=json` oder `csv` | Komplett-Export |
 | `POST` | `/api/import` | Import eines JSON-Arrays bzw. `{ "workouts": [...] }` |
 
-Ein Training enthält Datum, Name, Zeitstempel, optionale Notiz, optionalen Pulsbereich (`hrLow`/`hrHigh`) und `items` mit Übungs-ID (`n`) sowie Sätzen (`reps`, `weight`, `notes`, `done`).
+Ein Training enthält Datum, Name, Zeitstempel, optionale Notiz, optionalen Pulsbereich (`hrLow`/`hrHigh`), optional `kind` (`strength` oder `zone2`), optional `durationMin` (Minuten, vor allem Zone 2) und `items` mit Übungs-ID (`n`) sowie Sätzen (`reps`, `weight`, `notes`, `done`).
 
 ## Sicherheit
 

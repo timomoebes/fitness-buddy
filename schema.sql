@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS workouts (
   notes TEXT,
   hr_low INTEGER,
   hr_high INTEGER,
+  duration_min INTEGER,
+  kind TEXT,
   updated_at TEXT NOT NULL,
   created_at TEXT NOT NULL
 );

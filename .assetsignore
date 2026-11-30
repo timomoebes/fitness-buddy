@@ -5,3 +5,7 @@ README.md
 .assetsignore
 .git
 .gitignore
+CHANGELOG.md
+LICENSE
+migrate-v2.sql
+wrangler.example.jsonc
