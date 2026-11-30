@@ -1,7 +1,9 @@
 /**
  * FitnessBuddy API + static assets.
- * Workout log is private: every /api/* route requires the API_KEY secret.
+ * Workout log is private: session cookie or legacy API_KEY, scoped per user.
  */
+import { handleAuth, authenticateRequest, csrfOk, publicAuthConfig } from "./auth.js";
+
 const MAX_ITEMS = 200;
 const MAX_SETS = 50;
 const MAX_NOTE = 2000;
@@ -142,8 +144,8 @@ function rowToWorkout(w, setRows) {
   };
 }
 
-async function loadWorkout(db, id) {
-  const w = await db.prepare("SELECT * FROM workouts WHERE id = ?").bind(id).first();
+async function loadWorkout(db, id, userId) {
+  const w = await db.prepare("SELECT * FROM workouts WHERE id = ? AND user_id = ?").bind(id, userId).first();
   if (!w) return null;
   const sets = await db.prepare(
     "SELECT * FROM sets WHERE workout_id = ? ORDER BY exercise_order, set_index"
@@ -151,8 +153,8 @@ async function loadWorkout(db, id) {
   return rowToWorkout(w, sets.results || []);
 }
 
-async function loadAll(db) {
-  const ws = await db.prepare("SELECT * FROM workouts ORDER BY date DESC, finished_at DESC").all();
+async function loadAll(db, userId) {
+  const ws = await db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date DESC, finished_at DESC").bind(userId).all();
   const sets = await db.prepare(
     "SELECT * FROM sets ORDER BY workout_id, exercise_order, set_index"
   ).all();
@@ -164,25 +166,25 @@ async function loadAll(db) {
   return (ws.results || []).map((w) => rowToWorkout(w, byW.get(w.id) || []));
 }
 
-async function upsertWorkout(db, workout, { replace }) {
-  const existing = await db.prepare("SELECT created_at FROM workouts WHERE id = ?").bind(workout.id).first();
-  if (existing && !replace) {
-    // still upsert on POST if id exists — treat as update
+async function upsertWorkout(db, workout, { replace, userId }) {
+  const existing = await db.prepare("SELECT created_at, user_id FROM workouts WHERE id = ?").bind(workout.id).first();
+  if (existing && existing.user_id && existing.user_id !== userId) {
+    throw new Error("Ungültige ID");
   }
   const createdAt = existing?.created_at || workout.createdAt;
-  const w = { ...workout, createdAt };
+  const w = { ...workout, createdAt, userId };
   const stmts = [];
   stmts.push(
     db.prepare(
-      `INSERT INTO workouts (id, name, date, started_at, finished_at, notes, hr_low, hr_high, duration_min, kind, updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO workouts (id, user_id, name, date, started_at, finished_at, notes, hr_low, hr_high, duration_min, kind, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name=excluded.name, date=excluded.date, started_at=excluded.started_at,
          finished_at=excluded.finished_at, notes=excluded.notes, hr_low=excluded.hr_low,
          hr_high=excluded.hr_high, duration_min=excluded.duration_min, kind=excluded.kind,
-         updated_at=excluded.updated_at`
+         updated_at=excluded.updated_at, user_id=excluded.user_id`
     ).bind(
-      w.id, w.name, w.date, w.startedAt || null, w.finishedAt || null,
+      w.id, w.userId, w.name, w.date, w.startedAt || null, w.finishedAt || null,
       w.notes || null, w.hrLow, w.hrHigh, w.durationMin, w.kind || null, w.updatedAt, createdAt
     )
   );
@@ -261,25 +263,27 @@ async function handleApi(request, env) {
     return new Response(null, { status: 204, headers: { "allow": "GET,POST,PUT,DELETE,OPTIONS" } });
   }
 
-  const auth = await authorized(request, env);
-  if (auth === "missing-secret") return error(503, "API-Schlüssel ist noch nicht konfiguriert");
-  if (auth === "missing-key" || auth === "bad-key") return error(401, "Nicht autorisiert");
+  if (path === "/api/health" && method === "GET") {
+    const who = await authenticateRequest(request, env);
+    return json({ ok: true, signedIn: !!(who && who.user), authType: who ? who.type : null, ...publicAuthConfig(env) });
+  }
+
+  const auth = await authenticateRequest(request, env);
+  if (!auth || !auth.user) return error(401, "Nicht autorisiert");
+  if (!(await csrfOk(request, auth))) return error(403, "Ungültige Anfrage (CSRF)");
 
   const db = env.DB;
   if (!db) return error(503, "Datenbank nicht gebunden");
-
-  if (path === "/api/health" && method === "GET") {
-    return json({ ok: true });
-  }
+  const userId = auth.user.id;
 
   if (path === "/api/workouts" && method === "GET") {
-    return json({ workouts: await loadAll(db) });
+    return json({ workouts: await loadAll(db, userId) });
   }
 
   if (path === "/api/workouts" && method === "POST") {
     const body = await readJson(request);
     const w = normalizeWorkout(body);
-    const saved = await upsertWorkout(db, w, { replace: true });
+    const saved = await upsertWorkout(db, w, { replace: true, userId });
     return json({ workout: saved }, 201);
   }
 
@@ -288,31 +292,31 @@ async function handleApi(request, env) {
     const id = decodeURIComponent(one[1]);
     if (!ID_RE.test(id)) return error(400, "Ungültige ID");
     if (method === "GET") {
-      const w = await loadWorkout(db, id);
+      const w = await loadWorkout(db, id, userId);
       if (!w) return error(404, "Nicht gefunden");
       return json({ workout: w });
     }
     if (method === "PUT") {
       const body = await readJson(request);
-      const existing = await db.prepare("SELECT created_at FROM workouts WHERE id = ?").bind(id).first();
+      const existing = await db.prepare("SELECT created_at FROM workouts WHERE id = ? AND user_id = ?").bind(id, userId).first();
       if (!existing) return error(404, "Nicht gefunden");
       const w = normalizeWorkout({ ...body, id }, { existingCreatedAt: existing.created_at });
-      const saved = await upsertWorkout(db, w, { replace: true });
+      const saved = await upsertWorkout(db, w, { replace: true, userId });
       return json({ workout: saved });
     }
     if (method === "DELETE") {
-      const existing = await db.prepare("SELECT id FROM workouts WHERE id = ?").bind(id).first();
+      const existing = await db.prepare("SELECT id FROM workouts WHERE id = ? AND user_id = ?").bind(id, userId).first();
       if (!existing) return error(404, "Nicht gefunden");
       await db.batch([
         db.prepare("DELETE FROM sets WHERE workout_id = ?").bind(id),
-        db.prepare("DELETE FROM workouts WHERE id = ?").bind(id),
+        db.prepare("DELETE FROM workouts WHERE id = ? AND user_id = ?").bind(id, userId),
       ]);
       return json({ deleted: id });
     }
   }
 
   if (path === "/api/export" && method === "GET") {
-    const workouts = await loadAll(db);
+    const workouts = await loadAll(db, userId);
     const format = (url.searchParams.get("format") || "json").toLowerCase();
     if (format === "csv") {
       return new Response(toCsv(workouts), {
@@ -382,6 +386,15 @@ async function serveAsset(env, url, request) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/auth" || url.pathname.startsWith("/auth/")) {
+      try {
+        return await handleAuth(request, env);
+      } catch (err) {
+        const msg = err && err.message ? err.message : "Serverfehler";
+        const status = msg.startsWith("Ungültig") || msg.startsWith("Bitte") ? 400 : 500;
+        return error(status, status === 500 ? "Serverfehler" : msg);
+      }
+    }
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       try {
         return await handleApi(request, env);

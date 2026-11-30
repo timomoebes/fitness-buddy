@@ -439,7 +439,7 @@
   function syncSub() {
     const S = window.FBSync;
     if (!S) return "Gespeicherte Einheiten";
-    if (!S.hasApiKey()) return "Nur auf diesem Gerät";
+    if (!(S.canSync && S.canSync()) && !(window.FBAuth && window.FBAuth.signedIn())) return "Nur auf diesem Gerät";
     const pending = S.pendingCount();
     if (pending) return pending + " Änderung" + (pending === 1 ? "" : "en") + " wartet auf Sync";
     return S.lastSyncLabel();
@@ -452,6 +452,7 @@
     const keyHint = connected ? "Gespeichert auf diesem Gerät. Zum Ändern neu eintragen." : "Einmal eintragen, dann bleibt er auf diesem Gerät.";
     return `${topbar("Mehr", { sub: "Favoriten, Sync, Backup" })}
       <div class="view" id="view">
+        <button class="list-link" data-go="#/konto">${window.FBAuth && window.FBAuth.signedIn() ? "Konto" : "Anmelden"} <small>${window.FBAuth && window.FBAuth.signedIn() ? esc((window.FBAuth.currentUser() || {}).email || "") : "E-Mail oder Google"}</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/ratgeber">Ratgeber <small>Zonen-Rechner &amp; Artikel</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/fortschritt">Fortschritt <small>Rekorde, Volumen, Serien</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/zone2">Zone 2 <small>Einheiten und Wochenziel</small> <span class="chev">${ICONS.chev}</span></button>
@@ -495,6 +496,7 @@
           <p class="muted" style="margin-top:8px">Weitere Parameter: <code class="inline">tag2</code>, <code class="inline">tag3</code>, <code class="inline">last</code>, <code class="inline">zone2</code>, <code class="inline">generator</code>. Den Befehl kannst du auf den Action Button, den Sperrbildschirm oder den Home-Bildschirm legen. Nach dem Installieren der PWA erscheinen dieselben Schnellaktionen auch in den App-Shortcuts, soweit iOS sie anzeigt.</p>
         </div>
         <p class="note">Bei Sync-Konflikten gilt die neueste Änderung (<code class="inline">updatedAt</code>). Lokale Änderungen bleiben in der Warteschlange, bis sie geschrieben sind.</p>
+        <p class="note"><a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html">Impressum</a></p>
         <p class="note">Erstellt von Grok Bot. Das ist ein Startplan, keine medizinische Beratung. Bei Schmerzen aufhören. Demovideos sind öffentliche YouTube-Clips Dritter.</p>
       </div>
       ${nav("mehr")}`;
@@ -1044,6 +1046,66 @@
     root.querySelector("#start-generated")?.addEventListener("click", () => {
       if (state.genPlan) startGenerated(state.genPlan);
     });
+
+    root.querySelector("#send-code")?.addEventListener("click", async () => {
+      const email = (root.querySelector("#login-email") || {}).value || "";
+      const status = root.querySelector("#login-status");
+      try {
+        await window.FBAuth.requestCode(email);
+        root.querySelector("#code-box")?.removeAttribute("hidden");
+        if (status) status.textContent = "Code unterwegs. Schau auch im Spam-Ordner nach.";
+        toast("Code gesendet");
+      } catch (err) {
+        if (status) status.textContent = err.message || "Senden fehlgeschlagen";
+        toast(err.message || "Senden fehlgeschlagen");
+      }
+    });
+    root.querySelector("#verify-code")?.addEventListener("click", async () => {
+      const email = (root.querySelector("#login-email") || {}).value || "";
+      const code = (root.querySelector("#login-code") || {}).value || "";
+      try {
+        await window.FBAuth.verifyCode(email, code);
+        toast("Angemeldet");
+        render();
+        syncSoon();
+      } catch (err) {
+        toast(err.message || "Code ungültig");
+      }
+    });
+    root.querySelector("#logout-btn")?.addEventListener("click", async () => {
+      await window.FBAuth.logout();
+      toast("Abgemeldet");
+      render();
+    });
+    root.querySelector("#delete-account")?.addEventListener("click", async () => {
+      if (!confirm("Konto und alle in der Cloud gespeicherten Trainings unwiderruflich löschen? Lokale Einträge auf diesem Gerät bleiben, bis du sie selbst löschst.")) return;
+      try {
+        await window.FBAuth.deleteAccount();
+        toast("Konto gelöscht");
+        render();
+      } catch (err) {
+        toast(err.message || "Löschen fehlgeschlagen");
+      }
+    });
+    root.querySelector("#upload-local")?.addEventListener("click", async () => {
+      for (const s of state.sessions) {
+        if (window.FBSync) window.FBSync.queueUpsert(s);
+      }
+      toast("Wird synchronisiert …");
+      await runSync({ toastOnDone: true });
+    });
+    root.querySelector("#export-my-data")?.addEventListener("click", async () => {
+      try {
+        const data = await window.FBAuth.req("/api/export?format=json");
+        const payload = data || { exportedAt: new Date().toISOString(), workouts: state.sessions, account: window.FBAuth.currentUser() };
+        window.FBSync.download("fitnessbuddy-meine-daten.json", JSON.stringify(payload, null, 2), "application/json");
+        toast("Export gespeichert");
+      } catch {
+        const payload = { exportedAt: new Date().toISOString(), workouts: state.sessions, account: window.FBAuth && window.FBAuth.currentUser() };
+        window.FBSync.download("fitnessbuddy-meine-daten.json", JSON.stringify(payload, null, 2), "application/json");
+        toast("Lokaler Export gespeichert");
+      }
+    });
   }
 
   function clearFilters() {
@@ -1305,6 +1367,77 @@
     else if (key === "generator") go("#/generator");
   }
 
+
+  function kontoView() {
+    const A = window.FBAuth;
+    const user = A && A.currentUser();
+    const cfg = (A && A.getConfig && A.getConfig()) || {};
+    const params = new URLSearchParams((location.hash.split("?")[1] || "").replace(/#.*$/, ""));
+    const err = params.get("err");
+    const ok = params.get("ok");
+    let banner = "";
+    if (ok) banner = `<p class="hint comeback">Anmeldung geklappt. Deine Trainings können jetzt synchronisiert werden.</p>`;
+    if (err === "link") banner = `<p class="hint spike">Der Link ist ungültig oder abgelaufen. Bitte einen neuen Code anfordern.</p>`;
+    if (err === "google") banner = `<p class="hint spike">Google-Anmeldung abgebrochen oder noch nicht eingerichtet.</p>`;
+    if (err === "email-off") banner = `<p class="hint spike">E-Mail-Versand ist noch nicht konfiguriert.</p>`;
+
+    if (user) {
+      const n = (state.sessions || []).length;
+      return `${topbar("Konto", { back: true, sub: esc(user.email) })}
+        <div class="view" id="view">
+          ${banner}
+          <div class="panel">
+            <h2>${esc(user.name || "Angemeldet")}</h2>
+            <p>${esc(user.email)}</p>
+            ${user.picture ? `<p><img class="avatar" src="${esc(user.picture)}" alt="" width="56" height="56"></p>` : ""}
+          </div>
+          ${n ? `<div class="panel"><h2>Lokale Trainings hochladen</h2>
+            <p>${n} Einträge liegen auf diesem Gerät. Beim Synchronisieren werden sie mit deinem Konto verbunden.</p>
+            <button class="btn primary" id="upload-local">Jetzt synchronisieren</button>
+          </div>` : ""}
+          <div class="mini-actions">
+            <button class="btn full" id="export-my-data">Meine Daten exportieren (JSON)</button>
+            <button class="btn full" id="logout-btn">Abmelden</button>
+            <button class="btn danger full" id="delete-account">Konto und Cloud-Daten löschen</button>
+          </div>
+          <p class="note"><a href="/datenschutz.html">Datenschutz</a> · Ohne Konto funktioniert die App weiter nur auf diesem Gerät.</p>
+        </div>
+        ${nav("mehr")}`;
+    }
+
+    const googleBtn = cfg.googleAuth
+      ? `<a class="btn full google-btn" id="google-login" href="/auth/google">Mit Google anmelden</a>`
+      : `<p class="muted">„Mit Google anmelden“ ist vorbereitet, sobald der Google-Client hinterlegt ist.</p>`;
+    const emailBlock = cfg.emailAuth !== false
+      ? `<label class="field-label" for="login-email">E-Mail</label>
+          <input class="name-input" id="login-email" type="email" autocomplete="email" inputmode="email" placeholder="name@beispiel.de">
+          <button class="btn primary full" id="send-code" style="margin-top:12px">Code senden</button>
+          <div id="code-box" hidden>
+            <label class="field-label" for="login-code">6-stelliger Code</label>
+            <input class="name-input" id="login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
+            <button class="btn primary full" id="verify-code" style="margin-top:12px">Anmelden</button>
+          </div>
+          <p class="muted" id="login-status" style="margin-top:10px">Wir schicken dir einen Einmalcode und einen Link. Kein Passwort nötig.</p>`
+      : `<p class="hint">E-Mail-Anmeldung ist vorbereitet, der Versanddienst ist aber noch nicht hinterlegt.</p>`;
+
+    return `${topbar("Anmelden", { back: true, sub: "Für Sync zwischen Geräten" })}
+      <div class="view" id="view">
+        ${banner}
+        <div class="panel">
+          <h2>Konto erstellen oder anmelden</h2>
+          <p>Mit E-Mail-Code oder Google. Der Katalog und der Ratgeber bleiben ohne Konto nutzbar, auch offline.</p>
+          ${emailBlock}
+        </div>
+        <div class="panel">
+          <h2>Oder mit Google</h2>
+          ${googleBtn}
+          <p class="muted" style="margin-top:8px">Apple-Anmeldung kann später ergänzt werden.</p>
+        </div>
+        <p class="note"><a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html">Impressum</a></p>
+      </div>
+      ${nav("mehr")}`;
+  }
+
   function ratgeberView() {
     const guides = window.GUIDES_INDEX || [];
     const cards = guides.map((g) => `
@@ -1334,6 +1467,7 @@
     else if (page === "ueberraschung") html = surpriseView();
     else if (page === "ratgeber") html = ratgeberView();
     else if (page === "mehr") html = moreView();
+    else if (page === "konto") html = kontoView();
     else if (page === "generator") html = generatorView();
     else if (page === "fortschritt") html = fortschrittView();
     else if (page === "zone2") html = zone2View();
@@ -1347,7 +1481,7 @@
 
   async function runSync({ toastOnDone } = {}) {
     const S = window.FBSync;
-    if (!S || !S.hasApiKey()) return;
+    if (!S || !(S.canSync ? S.canSync() : S.hasApiKey())) return;
     try {
       const flushed = await S.flush();
       if (flushed && flushed.error && flushed.error !== "Nicht autorisiert") {
@@ -1382,7 +1516,13 @@
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
   consumeStartParam();
-  render();
-  runSync();
+  (async () => {
+    if (window.FBAuth) {
+      try { await window.FBAuth.loadConfig(); } catch {}
+      try { await window.FBAuth.me(); } catch {}
+    }
+    render();
+    runSync();
+  })();
 })();
 /* fb-v2-mime */

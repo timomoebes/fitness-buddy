@@ -1,5 +1,19 @@
 # Changelog
 
+## v3 — 1. Dezember 2026
+
+Multi-User-Konten, damit die App mit Freundinnen und Freunden geteilt werden kann.
+
+- E-Mail-Anmeldung ohne Passwort: 6-stelliger Code und Magic Link, Codes nur als Hash, kurze Gültigkeit, Rate-Limits
+- Google-Anmeldung (OIDC, Authorization Code + PKCE, state, nonce, ID-Token-Prüfung), sobald Client-ID und Secret gesetzt sind
+- HttpOnly-Sitzungscookies (`Secure`, `SameSite=Lax`), Token nur gehasht in D1, Ablauf und Rotation bei neuer Anmeldung, CSRF-Token für Änderungen
+- Trainings sind je Konto getrennt (`user_id`). Additive D1-Migration, keine gelöschten Daten. Der bisherige API-Schlüssel bleibt vorübergehend gültig und hängt am Besitzer-Konto
+- Oberfläche: Anmelden/Konto, Abmelden, Datenexport, Konto löschen, Hinweis zum Hochladen lokaler Trainings. Katalog und Ratgeber bleiben öffentlich, Offline ohne Konto weiterhin möglich
+- Datenschutz-Seite und Impressum-Platzhalter
+- Service-Worker-Cache `fitnessbuddy-v6`; `/api` und `/auth` werden nicht gecacht
+
+Was du noch einrichten musst: siehe `docs/ANMELDUNG.md` (Resend und/oder Google-Client). Im Cloudflare-Konto gibt es derzeit keine Domain, daher ist Resend der praktikable Mail-Weg.
+
 ## v2 — 1. Dezember 2026
 
 Elf Features, die das Logging verkürzen oder die App im Home-Gym sinnvoller machen. Bestehende Trainings bleiben erhalten; die D1-Migration fügt nur Spalten hinzu.

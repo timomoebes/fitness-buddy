@@ -33,6 +33,8 @@
     else localStorage.removeItem(KEYS.apiKey);
   }
   function hasApiKey() { return !!getApiKey(); }
+  function signedIn() { return !!(window.FBAuth && window.FBAuth.signedIn()); }
+  function canSync() { return (hasApiKey() || signedIn()) && typeof navigator !== "undefined"; }
 
   function queue() { return load(KEYS.queue, []); }
   function setQueue(q) { save(KEYS.queue, q); }
@@ -50,14 +52,17 @@
   }
 
   function headers() {
-    return {
-      "content-type": "application/json",
-      "authorization": "Bearer " + getApiKey(),
-    };
+    const h = { "content-type": "application/json" };
+    const key = getApiKey();
+    if (key) h["authorization"] = "Bearer " + key;
+    const csrf = window.FBAuth && window.FBAuth.csrf && window.FBAuth.csrf();
+    if (csrf) h["X-CSRF-Token"] = csrf;
+    return h;
   }
 
   async function api(path, opts) {
     const res = await fetch(API + path, {
+      credentials: "include",
       ...opts,
       headers: { ...headers(), ...(opts && opts.headers) },
     });
@@ -73,7 +78,7 @@
   }
 
   async function flush() {
-    if (!hasApiKey() || !navigator.onLine) return { flushed: 0, skipped: true };
+    if (!canSync() || !navigator.onLine) return { flushed: 0, skipped: true };
     const q = queue();
     const keep = [];
     let flushed = 0;
@@ -128,7 +133,7 @@
   }
 
   async function pull() {
-    if (!hasApiKey() || !navigator.onLine) return { pulled: 0, skipped: true };
+    if (!canSync() || !navigator.onLine) return { pulled: 0, skipped: true };
     const data = await api("/workouts", { method: "GET" });
     const workouts = (data && data.workouts) || [];
     localStorage.setItem(KEYS.lastSync, new Date().toISOString());
@@ -281,7 +286,7 @@
   function pendingCount() { return queue().length; }
 
   global.FBSync = {
-    getApiKey, setApiKey, hasApiKey,
+    getApiKey, setApiKey, hasApiKey, canSync, signedIn,
     queueUpsert, queueDelete, flush, pull, mergeRemote, testKey,
     sessionsToCsv, parseCsv, download, lastSyncLabel, pendingCount,
     deletedIds,

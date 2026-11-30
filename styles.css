@@ -890,3 +890,13 @@ code.inline {
 }
 .hist-item .meta { display: block; color: var(--text-dim); font-size: 0.82rem; margin-top: 2px; }
 /* fb-v2-mime */
+
+.avatar { border-radius: 50%; display: block; margin-top: 8px; }
+.google-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  margin-top: 4px;
+}
+#code-box { margin-top: 8px; }
