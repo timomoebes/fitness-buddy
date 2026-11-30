@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.1 — 1. Dezember 2026
+
+Passkeys und Passwort statt E-Mail/Google als primäre Anmeldung, Registrierung nur mit Einladungscode.
+
+- Registrierung: Benutzername (eindeutig, unabhängig von Groß-/Kleinschreibung), Einladungscode, danach Passkey (WebAuthn, `residentKey`/`userVerification` preferred) und/oder Passwort (mindestens 10 Zeichen, PBKDF2-SHA-256, eigener Salt)
+- Anmeldung: „Mit Passkey anmelden“ (discoverable credentials) oder Benutzername + Passwort; fehlgeschlagene Passwortversuche werden begrenzt und sperren kurz
+- Unter Konto: weitere Passkeys anlegen, Passwort setzen oder ändern
+- Das zuerst registrierte Konto (mit Benutzername) wird Admin und kann unter Konto Nutzer sehen/deaktivieren sowie den Einladungscode ersetzen (Hash in D1, hat Vorrang vor dem Secret)
+- E-Mail- und Google-Codepfade bleiben im Worker, sind aber weiterhin deaktiviert, solange die jeweiligen Secrets fehlen
+- Herausforderungen (WebAuthn) werden serverseitig mit Ablaufzeit gespeichert und nur einmal verwendet (`@simplewebauthn/server`)
+- Datenschutz, README und `docs/ANMELDUNG.md` angepasst; Passkeys speichern nur öffentliche Schlüssel
+- Service-Worker-Cache `fitnessbuddy-v7`
+
 ## v3 — 1. Dezember 2026
 
 Multi-User-Konten, damit die App mit Freundinnen und Freunden geteilt werden kann.

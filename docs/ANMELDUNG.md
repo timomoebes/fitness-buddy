@@ -1,71 +1,49 @@
 # Anmeldung einrichten (für Timo)
 
-Die App unterstützt Konten mit E-Mail-Code (oder Magic Link) und optional „Mit Google anmelden“. Katalog und Ratgeber bleiben öffentlich. Ohne die folgenden Schritte können sich Freundinnen und Freunde noch nicht anmelden.
+Die App unterstützt Konten mit **Passkey** (Face ID, Touch ID oder ein anderer Schlüssel des Geräts) und alternativ **Benutzername plus Passwort**. Für die Registrierung ist ein **Einladungscode** nötig. Katalog und Ratgeber bleiben öffentlich und ohne Konto nutzbar, auch offline.
 
 Live-Adresse: `https://fitness-buddy.timomoebes11.workers.dev`
 
-## 1. E-Mail-Versand (Resend, empfohlen)
+## 1. Einladungscode
 
-Im Cloudflare-Konto gibt es derzeit **keine eigene Domain** (keine Zone). Der Cloudflare Email Service kann deshalb keine Login-Mails an beliebige Adressen schicken: Dafür müsste zuerst eine Domain ins Konto und in Email Sending.
+Der Code liegt als Worker-Secret `INVITE_CODE`. Nur wer ihn kennt, kann ein Konto anlegen. Den Wert niemals ins Repository, in Issues oder in den Chat schreiben.
 
-**Praktischer Weg (Resend, kostenloser Einstieg):**
+```bash
+# Wert wird interaktiv abgefragt oder von der Umgebung gelesen, nicht ausgegeben
+npx wrangler secret put INVITE_CODE
+```
 
-1. Konto auf [https://resend.com](https://resend.com) anlegen (mit deiner Gmail-Adresse möglich).
-2. Einen API-Schlüssel erzeugen (*API Keys*).
-3. Unter *Domains* idealerweise eine eigene Domain verifizieren (DNS: SPF, DKIM). Ohne eigene Domain erlaubt Resend typischerweise nur das Testen mit `onboarding@resend.dev` an die eigene Registrierungsadresse — für Freundinnen brauchst du die verifizierte Domain.
-4. Absender festlegen, z. B. `FitnessBuddy <anmeldung@deine-domain.de>`.
-5. Im Cloudflare-Dashboard unter *Workers* → *fitness-buddy* → *Settings* → *Variables* zwei Secrets setzen (Werte nicht ins Git und nicht in den Chat schreiben):
+Ein Vergleich erfolgt konstant-zeitlich über einen Hash. Unter **Konto** kann das Admin-Konto den Code später ersetzen; der neue Wert wird nur als Hash in der Datenbank gespeichert und hat dann Vorrang vor dem Secret.
 
-   - `RESEND_API_KEY` — der Resend-Schlüssel
-   - `EMAIL_FROM` — der Absender wie oben
+## 2. Erstes Konto (Admin)
 
-   Alternativ lokal (Wert wird abgefragt, nicht in der Config gespeichert):
+Das **zuerst registrierte Konto mit Benutzername** wird automatisch Admin. Bestehende Einträge ohne Benutzername (z. B. das interne Besitzer-Konto für den API-Schlüssel) zählen dafür nicht.
 
-   ```bash
-   npx wrangler secret put RESEND_API_KEY
-   npx wrangler secret put EMAIL_FROM
-   ```
+1. Die Live-App öffnen, unter **Mehr** → **Anmelden**.
+2. Benutzername wählen, den Einladungscode eintragen.
+3. Einen Passkey anlegen („Konto mit Passkey erstellen“) und/oder ein Passwort setzen (mindestens 10 Zeichen).
+4. Unter Konto erscheinen Passkeys, Passwort ändern und der Admin-Bereich (Nutzerliste, Deaktivieren, Einladungscode ersetzen).
 
-6. Danach den Worker neu veröffentlichen oder die Secrets einfach setzen — sie gelten für die nächste Anfrage.
-
-Wenn du später eine Domain bei Cloudflare hast, kann statt Resend das Binding `send_email` genutzt werden. Die App erkennt `RESEND_API_KEY` oder ein Email-Binding automatisch.
-
-## 2. Google-Anmeldung (OAuth 2.0 / OIDC)
-
-Das geht nur in deiner Google-Cloud-Konsole; den Client-Secret bitte über ein Secret-Feld (Dashboard oder `wrangler secret put`) eintragen, nicht im Chat.
-
-1. [Google Cloud Console](https://console.cloud.google.com/) öffnen und ein Projekt anlegen oder wählen (z. B. „FitnessBuddy“).
-2. *APIs & Services* → *OAuth consent screen*:
-   - User Type: **External**
-   - App-Name: FitnessBuddy
-   - Support- und Entwickler-E-Mail: deine Adresse
-   - Testherausgeber reicht zuerst; Testnutzer:innen (Gmail-Adressen der Freunde) unter *Test users* eintragen, solange die App nicht verifiziert ist
-   - Scopes: `openid`, `email`, `profile` (in der App bereits so beantragt)
-3. *APIs & Services* → *Credentials* → *Create credentials* → *OAuth client ID*
-   - Typ: **Web application**
-   - Authorized JavaScript origins: `https://fitness-buddy.timomoebes11.workers.dev`
-   - Authorized redirect URIs (genau so, ohne Slash am Ende):
-
-     `https://fitness-buddy.timomoebes11.workers.dev/auth/google/callback`
-4. Client-ID und Client-Secret notieren.
-5. Als Worker-Secrets setzen (wieder: nicht in den Chat):
-
-   - `GOOGLE_CLIENT_ID`
-   - `GOOGLE_CLIENT_SECRET`
-
-   ```bash
-   npx wrangler secret put GOOGLE_CLIENT_ID
-   npx wrangler secret put GOOGLE_CLIENT_SECRET
-   ```
-
-6. Die Live-App lädt `/auth/config`. Sobald beide Secrets gesetzt sind, erscheint der Knopf „Mit Google anmelden“.
-
-„Anmelden mit Apple“ ist in der Datenbank vorbereitet (`identities.provider`), aber noch nicht angebunden.
+Freundinnen und Freunde gehen denselben Weg: sie brauchen den aktuellen Einladungscode, wählen einen freien Benutzernamen und legen Passkey und/oder Passwort an. Danach reicht „Mit Passkey anmelden“ oder Benutzername plus Passwort.
 
 ## 3. Bereits gesetzte Secrets
 
-Beim Deploy wurde `SESSION_SECRET` gesetzt (Cookie-/Hash-Material). Der bisherige `API_KEY` bleibt vorübergehend gültig und ist an dein Besitzer-Konto gebunden (`OWNER_EMAIL`, Standard: die Gmail-Adresse des Cloudflare-Kontos). Freundinnen sollen den API-Schlüssel **nicht** bekommen; sie nutzen E-Mail oder Google.
+Beim Deploy wurden `SESSION_SECRET` (Cookie-/Hash-Material), `API_KEY` und `INVITE_CODE` gesetzt. Der API-Schlüssel bleibt vorübergehend gültig und ist an das Besitzer-Konto gebunden (`OWNER_EMAIL`). Freundinnen sollen den API-Schlüssel **nicht** bekommen; sie nutzen Passkey oder Passwort.
 
-## 4. Impressum
+## 4. Optional: E-Mail oder Google (derzeit aus)
+
+Die Codepfade für E-Mail-Code/Magic Link und Google-Anmeldung sind noch im Worker, bleiben aber deaktiviert, solange die Secrets fehlen. Das ist Absicht, bis ein Versanddienst oder ein Google-Client eingerichtet ist.
+
+Wenn du sie später aktivieren willst:
+
+**E-Mail (Resend):** Secrets `RESEND_API_KEY` und `EMAIL_FROM`. Im Cloudflare-Konto gibt es derzeit keine eigene Domain; ohne verifizierte Absenderdomain kann Resend typischerweise nur an die eigene Testadresse senden.
+
+**Google:** In der Google-Cloud-Konsole einen OAuth-Client (Web application) anlegen, JavaScript-Origin `https://fitness-buddy.timomoebes11.workers.dev`, Redirect-URI `https://fitness-buddy.timomoebes11.workers.dev/auth/google/callback`. Secrets `GOOGLE_CLIENT_ID` und `GOOGLE_CLIENT_SECRET`.
+
+Werte nur über das Dashboard oder `npx wrangler secret put …` setzen, nicht in den Chat.
+
+„Anmelden mit Apple“ ist in der Datenbank vorbereitet (`identities.provider`), aber noch nicht angebunden.
+
+## 5. Impressum
 
 `/impressum.html` ist ein sichtbarer Platzhalter (Name, Anschrift, Kontakt). Bitte dort deine Anbieterangaben eintragen.

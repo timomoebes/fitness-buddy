@@ -12,3 +12,8 @@ wrangler.example.jsonc
 auth.js
 migrate-v3.sql
 docs
+auth-local.js
+package.json
+package-lock.json
+auth.bundle.js
+migrate-v4.sql

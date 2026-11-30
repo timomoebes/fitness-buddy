@@ -211,7 +211,7 @@ async function upsertWorkout(db, workout, { replace, userId }) {
     }
   }
   await db.batch(stmts);
-  return loadWorkout(db, w.id);
+  return loadWorkout(db, w.id, userId);
 }
 
 function toCsv(workouts) {

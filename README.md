@@ -27,7 +27,7 @@ Das ist ein Startplan fürs Training zu Hause, keine medizinische Beratung. Bei 
 - Ratgeber mit Herzfrequenz-Artikel, interaktivem Zonen-Rechner und weiteren Kurzguides
 - Offline-PWA (`localStorage` als Cache); Cloud-Sync mit Offline-Warteschlange, wenn ein API-Schlüssel hinterlegt ist
 - Export und Import des Verlaufs als JSON oder CSV (auch ohne Cloud)
-- Optional: Konto mit E-Mail-Code (oder Magic Link) bzw. Google, Sitzung per Cookie; ohne Konto bleibt die App lokal nutzbar
+- Optional: Konto mit Passkey (Face ID/Touch ID) oder Benutzername und Passwort, Einladungscode bei der Registrierung, Sitzung per Cookie; ohne Konto bleibt die App lokal nutzbar. E-Mail- und Google-Anmeldung sind vorbereitet, aber standardmäßig aus.
 - Datenschutz-Seite und Impressum-Platzhalter
 
 ## Lokal starten
@@ -49,8 +49,9 @@ Dann [http://127.0.0.1:4173](http://127.0.0.1:4173) im Browser öffnen. `index.h
 | `index.html`, `app.js`, `styles.css`, `sw.js` | PWA-Oberfläche |
 | `data.js` | Die 100 Übungen |
 | `sync.js` | Offline-Warteschlange, Sync, Export/Import |
-| `auth.js`, `auth-client.js` | Konten, Sessions, E-Mail- und Google-Anmeldung |
-| `docs/ANMELDUNG.md` | Schritte für Resend und Google-Client |
+| `auth.js`, `auth-local.js`, `auth-client.js` | Konten, Sessions, Passkeys, Passwort, Einladungscode; E-Mail/Google vorbereitet |
+| `docs/ANMELDUNG.md` | Einladungscode, Passkeys, optionale E-Mail/Google-Einrichtung |
+| `migrate-v4.sql` | Additive D1-Migration (Username, Passkeys, Admin) |
 | `datenschutz.html`, `impressum.html` | Rechtstexte (Impressum ist ein Platzhalter) |
 | `v2-lib.js` | Steigerung, Generator, Rekorde, Sprache, Teile-Karte |
 | `migrate-v2.sql` | Additive D1-Migration (`duration_min`, `kind`) |
@@ -78,6 +79,8 @@ Voraussetzungen: ein Cloudflare-Konto, [Wrangler](https://developers.cloudflare.
    npx wrangler d1 execute fitness-buddy-db --remote --file=schema.sql
    # Bestehende Datenbank (nichts löschen): zuerst sichern, dann
    npx wrangler d1 execute fitness-buddy-db --remote --file=migrate-v2.sql
+   npx wrangler d1 execute fitness-buddy-db --remote --file=migrate-v3.sql
+   npx wrangler d1 execute fitness-buddy-db --remote --file=migrate-v4.sql
    ```
 
 2. Einen langen zufälligen API-Schlüssel erzeugen und als Worker-Secret setzen (Wert nicht in die Config oder ins Git schreiben):
@@ -103,7 +106,7 @@ Alle Routen unter `/api/*` verlangen den Header `Authorization: Bearer <API_KEY>
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| `GET` | `/api/health` | Öffentlich: Status, ob E-Mail/Google eingerichtet sind |
+| `GET` | `/api/health` | Öffentlich: Status (Passkeys/Passwort aktiv, E-Mail/Google falls eingerichtet) |
 | `GET` | `/api/workouts` | Alle Trainings listen |
 | `GET` | `/api/workouts/:id` | Ein Training inkl. Sätze |
 | `POST` | `/api/workouts` | Anlegen oder aktualisieren (Upsert über die ID) |
@@ -112,13 +115,13 @@ Alle Routen unter `/api/*` verlangen den Header `Authorization: Bearer <API_KEY>
 | `GET` | `/api/export?format=json` oder `csv` | Komplett-Export |
 | `POST` | `/api/import` | Import eines JSON-Arrays bzw. `{ "workouts": [...] }` |
 
-Auth (Cookies, nicht den API-Schlüssel): `POST /auth/email/request`, `POST /auth/email/verify`, `GET /auth/email/callback`, `GET /auth/google`, `GET /auth/google/callback`, `GET /auth/me`, `POST /auth/logout`, `DELETE /auth/account`, `GET /auth/config`.
+Auth (Cookies, nicht den API-Schlüssel): `POST /auth/register`, `POST /auth/password/login`, `POST /auth/password/change`, `POST /auth/passkey/register/options`, `POST /auth/passkey/register/verify`, `POST /auth/passkey/login/options`, `POST /auth/passkey/login/verify`, `GET /auth/passkey/list`, `POST /auth/passkey/delete`, `GET /auth/admin/users`, `POST /auth/admin/users/disable`, `POST /auth/admin/invite`, `GET /auth/me`, `POST /auth/logout`, `DELETE /auth/account`, `GET /auth/config`. E-Mail- und Google-Routen bleiben vorhanden, sind aber ohne die jeweiligen Secrets deaktiviert.
 
 Ein Training enthält Datum, Name, Zeitstempel, optionale Notiz, optionalen Pulsbereich (`hrLow`/`hrHigh`), optional `kind` (`strength` oder `zone2`), optional `durationMin` (Minuten, vor allem Zone 2) und `items` mit Übungs-ID (`n`) sowie Sätzen (`reps`, `weight`, `notes`, `done`).
 
 ## Konten für Freundinnen und Freunde
 
-Damit sich andere anmelden können, musst du E-Mail-Versand (Resend) und optional den Google-OAuth-Client einrichten. Die genauen Schritte, Redirect-URI und Secret-Namen stehen in [docs/ANMELDUNG.md](docs/ANMELDUNG.md). Secrets nie ins Repository oder in den Chat legen.
+Registrierung braucht einen Einladungscode (Worker-Secret `INVITE_CODE`, später unter Konto durch den Admin änderbar). Anmelden geht mit Passkey oder mit Benutzername und Passwort. Das zuerst registrierte Konto (mit Benutzername) wird Admin. Details stehen in [docs/ANMELDUNG.md](docs/ANMELDUNG.md). Secrets und den Einladungscode nie ins Repository oder in den Chat legen.
 
 Bestehende Zugriffe über den persönlichen API-Schlüssel funktionieren vorübergehend weiter und gehören zum Besitzer-Konto.
 

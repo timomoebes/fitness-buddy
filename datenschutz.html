@@ -14,7 +14,7 @@
     <div class="panel">
       <h2>Was wir speichern</h2>
       <p>Ohne Konto bleibt dein Trainingsverlauf nur auf deinem Gerät (im Speicher des Browsers). Katalog, Ratgeber und Rechner sind öffentlich.</p>
-      <p>Mit Konto speichern wir: E-Mail-Adresse, optional Name und Profilbild (bei Google), Anmelde-Sitzungen (Cookie) und die Trainings, die du synchronisierst. Einmalcodes werden nur als Hash und nur kurz gespeichert.</p>
+      <p>Mit Konto speichern wir: Benutzername, Passwort nur als Hash mit individuellem Salt (PBKDF2-SHA-256), Passkeys nur als öffentliche Schlüssel plus Zähler (kein privater Schlüssel, kein biometrisches Merkmal), optional E-Mail-Adresse sowie Name und Profilbild (falls später E-Mail- oder Google-Anmeldung genutzt wird), Anmelde-Sitzungen (Cookie) und die Trainings, die du synchronisierst. Einladungscodes und Einmalcodes werden nur als Hash gespeichert; Anmelde-Herausforderungen nur kurz und einmalig.</p>
     </div>
     <div class="panel">
       <h2>Zweck und Grundlage</h2>
@@ -26,7 +26,7 @@
     </div>
     <div class="panel">
       <h2>Dienstleister</h2>
-      <p>Die App läuft auf Cloudflare (Worker und D1). E-Mail-Codes können über einen Versanddienst (z. B. Resend) geschickt werden, sobald er eingerichtet ist. Die Google-Anmeldung läuft über Google, wenn du sie nutzt. Wir verkaufen keine Daten.</p>
+      <p>Die App läuft auf Cloudflare (Worker und D1). Passkeys werden auf deinem Gerät erzeugt (z. B. Face ID oder Touch ID); wir erhalten nur den öffentlichen Schlüssel. E-Mail-Codes können über einen Versanddienst (z. B. Resend) geschickt werden, sobald er eingerichtet ist. Die Google-Anmeldung läuft über Google, wenn du sie nutzt. Beides ist derzeit nicht aktiv. Wir verkaufen keine Daten.</p>
     </div>
     <div class="panel">
       <h2>Deine Rechte</h2>

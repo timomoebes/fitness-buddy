@@ -452,7 +452,7 @@
     const keyHint = connected ? "Gespeichert auf diesem Gerät. Zum Ändern neu eintragen." : "Einmal eintragen, dann bleibt er auf diesem Gerät.";
     return `${topbar("Mehr", { sub: "Favoriten, Sync, Backup" })}
       <div class="view" id="view">
-        <button class="list-link" data-go="#/konto">${window.FBAuth && window.FBAuth.signedIn() ? "Konto" : "Anmelden"} <small>${window.FBAuth && window.FBAuth.signedIn() ? esc((window.FBAuth.currentUser() || {}).email || "") : "E-Mail oder Google"}</small> <span class="chev">${ICONS.chev}</span></button>
+        <button class="list-link" data-go="#/konto">${window.FBAuth && window.FBAuth.signedIn() ? "Konto" : "Anmelden"} <small>${window.FBAuth && window.FBAuth.signedIn() ? esc((window.FBAuth.currentUser() || {}).username || (window.FBAuth.currentUser() || {}).email || "") : "Passkey oder Passwort"}</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/ratgeber">Ratgeber <small>Zonen-Rechner &amp; Artikel</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/fortschritt">Fortschritt <small>Rekorde, Volumen, Serien</small> <span class="chev">${ICONS.chev}</span></button>
         <button class="list-link" data-go="#/zone2">Zone 2 <small>Einheiten und Wochenziel</small> <span class="chev">${ICONS.chev}</span></button>
@@ -1072,6 +1072,125 @@
         toast(err.message || "Code ungültig");
       }
     });
+    function setKontoStatus(msg) {
+      const el = root.querySelector("#login-status") || root.querySelector("#konto-status");
+      if (el) el.textContent = msg || "";
+    }
+    root.querySelector("#passkey-login")?.addEventListener("click", async () => {
+      const username = (root.querySelector("#login-username") || {}).value || "";
+      try {
+        setKontoStatus("Passkey wird abgefragt …");
+        await window.FBAuth.loginWithPasskey(username.trim() || undefined);
+        toast("Angemeldet");
+        render();
+        syncSoon();
+      } catch (err) {
+        if (err && err.name === "NotAllowedError") setKontoStatus("Passkey-Anmeldung abgebrochen.");
+        else setKontoStatus(err.message || "Passkey-Anmeldung fehlgeschlagen");
+        toast(err.message || "Passkey-Anmeldung fehlgeschlagen");
+      }
+    });
+    root.querySelector("#password-login")?.addEventListener("click", async () => {
+      const username = (root.querySelector("#login-username") || {}).value || "";
+      const password = (root.querySelector("#login-password") || {}).value || "";
+      try {
+        await window.FBAuth.loginPassword({ username, password });
+        toast("Angemeldet");
+        render();
+        syncSoon();
+      } catch (err) {
+        setKontoStatus(err.message || "Anmeldung fehlgeschlagen");
+        toast(err.message || "Anmeldung fehlgeschlagen");
+      }
+    });
+    root.querySelector("#register-passkey")?.addEventListener("click", async () => {
+      const username = (root.querySelector("#reg-username") || {}).value || "";
+      const inviteCode = (root.querySelector("#reg-invite") || {}).value || "";
+      const password = (root.querySelector("#reg-password") || {}).value || "";
+      try {
+        if (!window.FBAuth.passkeySupported()) throw new Error("Dieses Gerät unterstützt keine Passkeys.");
+        setKontoStatus("Passkey wird erstellt …");
+        await window.FBAuth.registerWithPasskey({ username, inviteCode, password: password || undefined });
+        toast("Konto erstellt");
+        render();
+        syncSoon();
+      } catch (err) {
+        if (err && err.name === "NotAllowedError") setKontoStatus("Passkey-Erstellung abgebrochen.");
+        else setKontoStatus(err.message || "Registrierung fehlgeschlagen");
+        toast(err.message || "Registrierung fehlgeschlagen");
+      }
+    });
+    root.querySelector("#register-password")?.addEventListener("click", async () => {
+      const username = (root.querySelector("#reg-username") || {}).value || "";
+      const inviteCode = (root.querySelector("#reg-invite") || {}).value || "";
+      const password = (root.querySelector("#reg-password") || {}).value || "";
+      try {
+        await window.FBAuth.registerPassword({ username, inviteCode, password });
+        toast("Konto erstellt");
+        render();
+        syncSoon();
+      } catch (err) {
+        setKontoStatus(err.message || "Registrierung fehlgeschlagen");
+        toast(err.message || "Registrierung fehlgeschlagen");
+      }
+    });
+    root.querySelector("#add-passkey")?.addEventListener("click", async () => {
+      try {
+        await window.FBAuth.addPasskey("Passkey");
+        toast("Passkey hinzugefügt");
+        render();
+      } catch (err) {
+        toast(err.message || "Passkey konnte nicht hinzugefügt werden");
+      }
+    });
+    root.querySelectorAll("[data-del-passkey]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        if (!confirm("Diesen Passkey entfernen?")) return;
+        try {
+          await window.FBAuth.deletePasskey(b.dataset.delPasskey);
+          toast("Passkey entfernt");
+          render();
+        } catch (err) {
+          toast(err.message || "Löschen fehlgeschlagen");
+        }
+      });
+    });
+    root.querySelector("#change-password")?.addEventListener("click", async () => {
+      const current = (root.querySelector("#pw-current") || {}).value || "";
+      const next = (root.querySelector("#pw-next") || {}).value || "";
+      try {
+        await window.FBAuth.changePassword({ current, next });
+        toast("Passwort gespeichert");
+        render();
+      } catch (err) {
+        toast(err.message || "Passwort ändern fehlgeschlagen");
+      }
+    });
+    root.querySelectorAll("[data-disable-user]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const id = b.dataset.disableUser;
+        const disabled = b.dataset.disabled === "1" ? false : true;
+        try {
+          await window.FBAuth.adminDisable(id, disabled);
+          toast(disabled ? "Konto deaktiviert" : "Konto wieder aktiv");
+          render();
+        } catch (err) {
+          toast(err.message || "Änderung fehlgeschlagen");
+        }
+      });
+    });
+    root.querySelector("#rotate-invite")?.addEventListener("click", async () => {
+      const code = (root.querySelector("#new-invite") || {}).value || "";
+      if (!code) return toast("Bitte einen neuen Code eintragen.");
+      if (!confirm("Den Einladungscode wirklich ersetzen? Der alte Code gilt danach nicht mehr.")) return;
+      try {
+        await window.FBAuth.adminInvite(code);
+        root.querySelector("#new-invite").value = "";
+        toast("Einladungscode aktualisiert");
+      } catch (err) {
+        toast(err.message || "Aktualisieren fehlgeschlagen");
+      }
+    });
     root.querySelector("#logout-btn")?.addEventListener("click", async () => {
       await window.FBAuth.logout();
       toast("Abgemeldet");
@@ -1383,14 +1502,46 @@
 
     if (user) {
       const n = (state.sessions || []).length;
-      return `${topbar("Konto", { back: true, sub: esc(user.email) })}
+      const keys = state.passkeys || [];
+      const keyList = keys.length
+        ? `<ul class="plain-list">${keys.map((k) => `<li>${esc(k.name || "Passkey")} <span class="muted">${esc((k.created_at || "").slice(0, 10))}</span> <button class="btn" data-del-passkey="${esc(k.id)}">Entfernen</button></li>`).join("")}</ul>`
+        : `<p class="muted">Noch kein Passkey gespeichert.</p>`;
+      const admin = user.isAdmin ? `
+          <div class="panel" id="admin-panel">
+            <h2>Administration</h2>
+            <p>Du bist das erste registrierte Konto und kannst Einladungscode und Nutzer verwalten.</p>
+            ${(state.adminUsers || []).map((u) => `
+              <p>${esc(u.username)}${u.isAdmin ? " (Admin)" : ""}${u.disabled ? " — deaktiviert" : ""}
+                ${u.id === user.id ? "" : `<button class="btn" data-disable-user="${esc(u.id)}" data-disabled="${u.disabled ? "1" : "0"}">${u.disabled ? "Wieder aktivieren" : "Deaktivieren"}</button>`}
+              </p>`).join("") || "<p class=\"muted\">Keine weiteren Konten.</p>"}
+            <label class="field-label" for="new-invite">Neuen Einladungscode setzen</label>
+            <input class="name-input" id="new-invite" type="password" autocomplete="new-password" placeholder="Neuer Code">
+            <button class="btn full" id="rotate-invite" style="margin-top:12px">Einladungscode ersetzen</button>
+          </div>` : "";
+      return `${topbar("Konto", { back: true, sub: esc(user.username || user.email || "") })}
         <div class="view" id="view">
           ${banner}
           <div class="panel">
-            <h2>${esc(user.name || "Angemeldet")}</h2>
-            <p>${esc(user.email)}</p>
+            <h2>${esc(user.username || user.name || "Angemeldet")}</h2>
+            ${user.email ? `<p>${esc(user.email)}</p>` : ""}
+            ${user.isAdmin ? `<p class="hint comeback">Admin-Konto</p>` : ""}
             ${user.picture ? `<p><img class="avatar" src="${esc(user.picture)}" alt="" width="56" height="56"></p>` : ""}
           </div>
+          <div class="panel">
+            <h2>Passkeys</h2>
+            <p>Face ID, Touch ID oder ein anderer Passkey dieses Geräts. Gespeichert wird nur der öffentliche Schlüssel.</p>
+            ${keyList}
+            <button class="btn primary full" id="add-passkey">Passkey hinzufügen</button>
+          </div>
+          <div class="panel">
+            <h2>${user.hasPassword ? "Passwort ändern" : "Passwort festlegen"}</h2>
+            ${user.hasPassword ? `<label class="field-label" for="pw-current">Bisheriges Passwort</label>
+            <input class="name-input" id="pw-current" type="password" autocomplete="current-password">` : ""}
+            <label class="field-label" for="pw-next">Neues Passwort (mindestens 10 Zeichen)</label>
+            <input class="name-input" id="pw-next" type="password" autocomplete="new-password">
+            <button class="btn full" id="change-password" style="margin-top:12px">Speichern</button>
+          </div>
+          ${admin}
           ${n ? `<div class="panel"><h2>Lokale Trainings hochladen</h2>
             <p>${n} Einträge liegen auf diesem Gerät. Beim Synchronisieren werden sie mit deinem Konto verbunden.</p>
             <button class="btn primary" id="upload-local">Jetzt synchronisieren</button>
@@ -1405,11 +1556,10 @@
         ${nav("mehr")}`;
     }
 
-    const googleBtn = cfg.googleAuth
-      ? `<a class="btn full google-btn" id="google-login" href="/auth/google">Mit Google anmelden</a>`
-      : `<p class="muted">„Mit Google anmelden“ ist vorbereitet, sobald der Google-Client hinterlegt ist.</p>`;
-    const emailBlock = cfg.emailAuth !== false
-      ? `<label class="field-label" for="login-email">E-Mail</label>
+    const emailBlock = cfg.emailAuth
+      ? `<div class="panel">
+          <h2>Per E-Mail (optional)</h2>
+          <label class="field-label" for="login-email">E-Mail</label>
           <input class="name-input" id="login-email" type="email" autocomplete="email" inputmode="email" placeholder="name@beispiel.de">
           <button class="btn primary full" id="send-code" style="margin-top:12px">Code senden</button>
           <div id="code-box" hidden>
@@ -1417,22 +1567,40 @@
             <input class="name-input" id="login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
             <button class="btn primary full" id="verify-code" style="margin-top:12px">Anmelden</button>
           </div>
-          <p class="muted" id="login-status" style="margin-top:10px">Wir schicken dir einen Einmalcode und einen Link. Kein Passwort nötig.</p>`
-      : `<p class="hint">E-Mail-Anmeldung ist vorbereitet, der Versanddienst ist aber noch nicht hinterlegt.</p>`;
+        </div>`
+      : "";
+    const googleBtn = cfg.googleAuth
+      ? `<div class="panel"><h2>Oder mit Google</h2><a class="btn full google-btn" id="google-login" href="/auth/google">Mit Google anmelden</a></div>`
+      : "";
 
     return `${topbar("Anmelden", { back: true, sub: "Für Sync zwischen Geräten" })}
       <div class="view" id="view">
         ${banner}
         <div class="panel">
-          <h2>Konto erstellen oder anmelden</h2>
-          <p>Mit E-Mail-Code oder Google. Der Katalog und der Ratgeber bleiben ohne Konto nutzbar, auch offline.</p>
-          ${emailBlock}
+          <h2>Anmelden</h2>
+          <p>Am einfachsten mit einem Passkey (Face ID oder Touch ID). Alternativ mit Benutzername und Passwort. Katalog und Ratgeber bleiben ohne Konto nutzbar.</p>
+          <button class="btn primary full" id="passkey-login">Mit Passkey anmelden</button>
+          <label class="field-label" for="login-username">Benutzername</label>
+          <input class="name-input" id="login-username" type="text" autocomplete="username webauthn" autocapitalize="none" spellcheck="false">
+          <label class="field-label" for="login-password">Passwort</label>
+          <input class="name-input" id="login-password" type="password" autocomplete="current-password">
+          <button class="btn full" id="password-login" style="margin-top:12px">Mit Passwort anmelden</button>
         </div>
         <div class="panel">
-          <h2>Oder mit Google</h2>
-          ${googleBtn}
-          <p class="muted" style="margin-top:8px">Apple-Anmeldung kann später ergänzt werden.</p>
+          <h2>Konto erstellen</h2>
+          <p>Dazu brauchst du einen Einladungscode. Anschließend einen Passkey anlegen und/oder ein Passwort setzen (mindestens 10 Zeichen).</p>
+          <label class="field-label" for="reg-username">Benutzername</label>
+          <input class="name-input" id="reg-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="z. B. timo">
+          <label class="field-label" for="reg-invite">Einladungscode</label>
+          <input class="name-input" id="reg-invite" type="password" autocomplete="off">
+          <label class="field-label" for="reg-password">Passwort (optional, wenn du einen Passkey nutzt)</label>
+          <input class="name-input" id="reg-password" type="password" autocomplete="new-password">
+          <button class="btn primary full" id="register-passkey" style="margin-top:12px">Konto mit Passkey erstellen</button>
+          <button class="btn full" id="register-password" style="margin-top:8px">Konto mit Passwort erstellen</button>
+          <p class="muted" id="login-status" style="margin-top:10px"></p>
         </div>
+        ${emailBlock}
+        ${googleBtn}
         <p class="note"><a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html">Impressum</a></p>
       </div>
       ${nav("mehr")}`;
@@ -1477,6 +1645,23 @@
     html += timerOverlay();
     app.innerHTML = html;
     bind();
+    if (page === "konto") loadKontoExtras();
+  }
+
+  async function loadKontoExtras() {
+    const A = window.FBAuth;
+    if (!A || !A.signedIn()) return;
+    try {
+      const [keys, admins] = await Promise.all([
+        A.listPasskeys().catch(() => []),
+        (A.currentUser() && A.currentUser().isAdmin) ? A.adminUsers().catch(() => []) : Promise.resolve([]),
+      ]);
+      const changed = JSON.stringify(state.passkeys || []) !== JSON.stringify(keys)
+        || JSON.stringify(state.adminUsers || []) !== JSON.stringify(admins);
+      state.passkeys = keys;
+      state.adminUsers = admins;
+      if (changed) render();
+    } catch { /* ignore */ }
   }
 
   async function runSync({ toastOnDone } = {}) {

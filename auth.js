@@ -1,4 +1,5 @@
-/* FitnessBuddy auth: email OTP/magic link, Google OIDC, cookie sessions */
+/* FitnessBuddy auth: email OTP/magic link, Google OIDC, cookie sessions, passkeys, passwords */
+import { handleLocalAuth, publicUser } from "./auth-local.js";
 const SESSION_DAYS = 30;
 const CODE_TTL_MIN = 10;
 const CODE_MAX_ATTEMPTS = 5;
@@ -13,6 +14,10 @@ export function publicAuthConfig(env) {
     emailAuth: emailConfigured(env),
     googleAuth: googleConfigured(env),
     appleAuth: false,
+    passkeyAuth: true,
+    passwordAuth: true,
+    inviteRequired: true,
+    rpID: "fitness-buddy.timomoebes11.workers.dev",
   };
 }
 
@@ -136,14 +141,19 @@ export async function authenticateRequest(request, env) {
   if (raw && db) {
     const hash = await sha256hex(raw);
     const row = await db.prepare(
-      `SELECT s.id AS sid, s.expires_at, s.csrf_hash, u.id, u.email, u.name, u.picture, u.email_verified
+      `SELECT s.id AS sid, s.expires_at, s.csrf_hash, u.id, u.email, u.name, u.picture, u.email_verified,
+              u.username, u.is_admin, u.disabled, u.password_hash
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
     ).bind(hash).first();
-    if (row && row.expires_at >= nowIso()) {
+    if (row && row.expires_at >= nowIso() && !row.disabled) {
+      const email = row.email && !String(row.email).endsWith("@users.local") ? row.email : "";
       return {
         type: "session",
-        user: { id: row.id, email: row.email, name: row.name, picture: row.picture, emailVerified: !!row.email_verified },
+        user: {
+          id: row.id, email, name: row.name, picture: row.picture, emailVerified: !!row.email_verified,
+          username: row.username || "", isAdmin: !!row.is_admin, hasPassword: !!row.password_hash,
+        },
         sessionId: row.sid,
         csrfHash: row.csrf_hash,
       };
@@ -238,9 +248,19 @@ async function issueSession(db, request, user, extraHeaders) {
     ],
     ...extraHeaders,
   };
+  const email = user.email && !String(user.email).endsWith("@users.local") ? user.email : "";
   const res = json({
     ok: true,
-    user: { id: user.id, email: user.email, name: user.name || "", picture: user.picture || "", emailVerified: !!user.email_verified },
+    user: {
+      id: user.id,
+      email,
+      username: user.username || "",
+      name: user.name || user.username || "",
+      picture: user.picture || "",
+      emailVerified: !!user.email_verified,
+      isAdmin: !!user.is_admin,
+      hasPassword: !!(user.password_hash),
+    },
   }, 200);
   const maxAge = SESSION_DAYS * 86400;
   res.headers.append("Set-Cookie", cookie(SESSION_COOKIE, raw, { maxAge, httpOnly: true }));
@@ -506,9 +526,14 @@ async function handleGoogleCallback(request, env) {
 
 async function handleMe(request, env, auth) {
   if (!auth) return error(401, "Nicht angemeldet");
+  let user = auth.user;
+  if (auth.type === "session") {
+    const row = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(auth.user.id).first();
+    if (row && !row.disabled) user = await publicUser(env.DB, row);
+  }
   return json({
     ok: true,
-    user: auth.user,
+    user,
     authType: auth.type,
     ...publicAuthConfig(env),
   });
@@ -535,6 +560,8 @@ async function handleDeleteAccount(request, env, auth) {
   }
   stmts.push(db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid));
   stmts.push(db.prepare("DELETE FROM identities WHERE user_id = ?").bind(uid));
+  stmts.push(db.prepare("DELETE FROM passkeys WHERE user_id = ?").bind(uid));
+  stmts.push(db.prepare("DELETE FROM auth_challenges WHERE user_id = ?").bind(uid));
   stmts.push(db.prepare("DELETE FROM users WHERE id = ?").bind(uid));
   if (stmts.length) await db.batch(stmts);
   return clearSessionResponse({ ok: true, deleted: true });
@@ -562,6 +589,8 @@ export async function handleAuth(request, env) {
   if (path === "/auth/google/callback" && method === "GET") return handleGoogleCallback(request, env);
 
   const auth = await authenticateRequest(request, env);
+  const local = await handleLocalAuth(request, env, path, method, auth);
+  if (local) return local;
   if (path === "/auth/me" && method === "GET") return handleMe(request, env, auth);
   if (path === "/auth/logout" && (method === "POST" || method === "GET")) return handleLogout(request, env, auth);
   if (path === "/auth/account" && method === "DELETE") return handleDeleteAccount(request, env, auth);
@@ -569,4 +598,7 @@ export async function handleAuth(request, env) {
   return error(404, "Unbekannte Auth-Route");
 }
 
-export { isAllowedOrigin, sha256hex };
+export {
+  isAllowedOrigin, sha256hex, nowIso, laterIso, json, error, originOf,
+  bytesToB64url, b64urlToBytes, randomToken, clientIp, rateOk, safeEqualHex, issueSession,
+};

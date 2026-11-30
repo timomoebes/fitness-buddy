@@ -1,0 +1,17 @@
+{
+  "name": "fitness-buddy",
+  "private": true,
+  "version": "3.1.0",
+  "description": "FitnessBuddy PWA and Cloudflare Worker",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build:auth": "esbuild auth.js --bundle --format=esm --platform=browser --outfile=auth.bundle.js --legal-comments=none --conditions=workerd,worker,browser --main-fields=module,browser,main --minify"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^14.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
