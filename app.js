@@ -847,7 +847,7 @@
   function ratgeberView() {
     const guides = window.GUIDES_INDEX || [];
     const cards = guides.map((g) => `
-      <a class="guide-card ${g.featured ? "featured" : ""}" href="ratgeber/${esc(g.slug)}.html">
+      <a class="guide-card ${g.featured ? "featured" : ""}" href="/ratgeber/${esc(g.slug)}.html">
         <p class="kicker" style="margin:0 0 6px">${esc(g.kicker || "")}</p>
         <h2>${esc(g.h1 || g.title)}</h2>
         <p>${esc(g.description)}</p>

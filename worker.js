@@ -336,6 +336,13 @@ async function handleApi(request, env) {
   return error(404, "Unbekannte API-Route");
 }
 
+function assetPath(pathname) {
+  if (pathname === "/" || pathname === "") return "/index.html";
+  if (pathname === "/ratgeber") return "/ratgeber/index.html";
+  if (pathname.endsWith("/")) return pathname + "index.html";
+  return pathname;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -348,7 +355,13 @@ export default {
         return error(status, status === 500 ? "Serverfehler" : msg);
       }
     }
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    if (env.ASSETS) {
+      const mapped = assetPath(url.pathname);
+      if (mapped !== url.pathname) {
+        return env.ASSETS.fetch(new URL(mapped, url.origin));
+      }
+      return env.ASSETS.fetch(request);
+    }
     return new Response("Not found", { status: 404 });
   },
 };
